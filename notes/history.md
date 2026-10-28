@@ -607,3 +607,11 @@ PLAY 事件因此不再切換。為什麼只有 growin + 方塊場景會中，�
     ① cost map 把空洞/落差標高 cost（`build_costmap.py`），② 語意加邊緣/欄杆，③ HIMLoco 處理腳下，④ 保留通用安全層（落差偵測），
     ⑤ 長期可考慮自監督可通行性（如 Wild Visual Navigation）。
   - 窄牆：TrajCost 已用 `robot_width`（go2 0.28 / leo 0.54）算路徑 cost，網路能學，但前提是訓練資料有窄通道且相機看得到。
+
+## 2026-10-28 — 加入 WVN（Wild Visual Navigation）：只當規劃後的安全層
+- 用戶選 B 方案：ViPlanner 照舊（RGB 語意 + 深度），WVN 的可通行圖投影成以狗為中心的 2.5D 局部地圖，
+  用來檢查 ViPlanner 輸出的 `traj_cam`（`viplanner_control.py:2649` 之後），穿過低可通行格子 → 減速/停/重規劃；
+  目標是取代查 aabbs 的牆壁排斥（`:997`）、卡住偵測（`:2199`）。落差/樓梯井仍靠深度幾何偵測（WVN 學不到踩空）。
+- **明確不做**：把 WVN 結果疊進 ViPlanner 的語意圖（規劃前改輸入）——用戶否決。
+- WVN 跑在獨立程序/conda 環境，經 ROS2 與控制迴圈溝通（新 topic 屆時需用戶確認）。官方套件 vs 精簡重寫：待用戶決定。
+- 順序：①錄資料（`VIPLANNER_SAVE_WVN=1`）→ ②離線跑 WVN → ③離線重播安全層 → ④線上接入。
