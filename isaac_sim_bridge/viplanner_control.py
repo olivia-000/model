@@ -258,6 +258,10 @@ GUIDANCE = _os_check.environ.get("VIPLANNER_GUIDANCE") or "full"
 # "perception" (2026-10-14): the stairs sub-goal comes from stair_perception.py -- the semantic image's
 # stairs pixels + depth -- instead of the scene's aabbs; steering goes to that sub-goal as in "full".
 # Still read from aabbs in this mode: wall / edge repulsion and the stall watchdog (safety net only).
+# Explicit user request (2026-10-28, "測試它會不會掉下去"): VIPLANNER_NO_EDGE_GUARD=1 skips the virtual
+# edge-safety wall strips along each stairs flight (see below), to see whether the robot stays on an
+# unrailed flight without them. Everything else, real-wall repulsion included, stays on.
+_NO_EDGE_GUARD = _os_check.environ.get("VIPLANNER_NO_EDGE_GUARD") == "1"
 if GUIDANCE not in ("full", "planner_steer", "off", "perception"):
     raise ValueError(f"unknown VIPLANNER_GUIDANCE {GUIDANCE!r} (expected full / planner_steer / off / perception)")
 CAMERA_FAR_CLIP = None                    # m; None keeps the camera prim's own far clipping distance
@@ -1287,12 +1291,17 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             # flight runs along Y -- its sides are the X bounds
             _strip_a = (_f_xmax, _f_xmax + _VIRTUAL_EDGE_THICKNESS, _f_ymin, _f_ymax, -0.5, _f_zmax)
             _strip_b = (_f_xmin - _VIRTUAL_EDGE_THICKNESS, _f_xmin, _f_ymin, _f_ymax, -0.5, _f_zmax)
+        if _NO_EDGE_GUARD:
+            continue
         wall_boxes_xy.append(_strip_a)
         wall_boxes_xy.append(_strip_b)
         _edge_strip_xy_set.add(tuple(round(v, 6) for v in _strip_a[:4]))
         _edge_strip_xy_set.add(tuple(round(v, 6) for v in _strip_b[:4]))
-    print(f"[viplanner] added {2 * len(_flight_clusters)} virtual edge-safety wall strips along "
-          f"{len(_flight_clusters)} detected stairs flight(s)")
+    if _NO_EDGE_GUARD:
+        print("[viplanner] VIPLANNER_NO_EDGE_GUARD=1 -- virtual edge-safety wall strips OFF")
+    else:
+        print(f"[viplanner] added {2 * len(_flight_clusters)} virtual edge-safety wall strips along "
+              f"{len(_flight_clusters)} detected stairs flight(s)")
 
     # --- explicit "seek the stairs" sub-goal, driven by remaining height (z) gap ---
     # The steering math everywhere else in this file only ever looks at horizontal (px, py) --

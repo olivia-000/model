@@ -44,6 +44,10 @@ BATCH = 512
 BUFFER_MAX = 30000
 LR = 1e-3
 CONF_K = 2.0                      # confidence: recon error this many std above the walked mean -> exp(-0.5)
+CONF_SD_MIN_REL = 0.2             # floor on that std (x mean): on textureless scenes the walked superpixels
+                                  # are near-identical, the std collapses and every pixel's confidence -> 0
+DROP_MIN = 0.5                    # m below the feet: evaluation counts that surface as a drop-off
+EVAL_MAX_RANGE = 8.0              # m, evaluation ignores pixels farther than this
 
 COLORS = {"floor": (0, 204, 0), "stairs": (0, 153, 0), "wall": (102, 0, 204), "railing": (76, 0, 153)}
 
@@ -141,6 +145,28 @@ def segment_features(feat, seg):
     return acc / cnt
 
 
+def world_z(depth, cam_pos, cam_quat_xyzw, hfov_deg):
+    """World height of every depth pixel (same pinhole model as project())."""
+    H, W = depth.shape
+    fx = W / (2 * np.tan(np.radians(hfov_deg) / 2))
+    us, vs = np.meshgrid(np.arange(W), np.arange(H))
+    with np.errstate(invalid="ignore"):
+        p = np.stack([depth, -(us - W / 2.0) * depth / fx, -(vs - H / 2.0) * depth / fx], -1).reshape(-1, 3)
+        qv, qw = np.asarray(cam_quat_xyzw[:3]), cam_quat_xyzw[3]
+        tt = 2 * np.cross(qv, p)
+        pw = p + qw * tt + np.cross(qv, tt) + cam_pos
+    return pw[:, 2].reshape(H, W)
+
+
+def auroc(pos, neg):
+    """P(a random positive scores above a random negative), NaNs dropped."""
+    pos, neg = pos[np.isfinite(pos)], neg[np.isfinite(neg)]
+    if len(pos) == 0 or len(neg) == 0:
+        return None
+    r = np.concatenate([pos, neg]).argsort().argsort() + 1
+    return float((r[:len(pos)].sum() - len(pos) * (len(pos) + 1) / 2) / (len(pos) * len(neg)))
+
+
 def class_masks(sem):
     return {k: np.all(sem == np.array(c, np.uint8), axis=-1) for k, c in COLORS.items()}
 
@@ -165,6 +191,8 @@ def main(data_dir, out_dir):
     buf_y = torch.empty(0, device=device)
     rec_mu, rec_sd = None, None
     metrics = []
+    summaries = {}
+    ep_px = {"level": [], "drop": [], "obst": []}  # sampled final values per evaluation group
 
     for ep_dir in sorted(glob.glob(os.path.join(data_dir, "ep*"))):
         ep = os.path.basename(ep_dir)
@@ -239,7 +267,8 @@ def main(data_dir, out_dir):
                 with torch.no_grad():
                     _, rec = model(buf_f[buf_y > 0.5])
                     r = ((rec - buf_f[buf_y > 0.5]) ** 2).mean(-1)
-                    rec_mu, rec_sd = float(r.mean()), float(r.std()) + 1e-6
+                    rec_mu = float(r.mean())
+                    rec_sd = max(float(r.std()), CONF_SD_MIN_REL * rec_mu) + 1e-6
 
             # inference on the current frame
             if rec_mu is not None:
@@ -269,6 +298,20 @@ def main(data_dir, out_dir):
             obst = m["wall"] | m["railing"]
             if np.isfinite(final_px).any() and walk.any() and obst.any():
                 row["bal_acc"] = 0.5 * (float((final_px[walk] > 0.5).mean()) + float((final_px[obst] < 0.5).mean()))
+            # drop-offs (the aabbs semantics have no "edge" class): a pixel whose surface lies more than
+            # DROP_MIN below the feet is somewhere the robot would fall to, whatever its class
+            feet_z = float(np.nanmin(state["foot_world"][min(np.searchsorted(t_state, t), len(t_state) - 1), :, 2]))
+            dsm = np.asarray(fr["depth"])[::fr["depth"].shape[0] // WORK_H, ::fr["depth"].shape[1] // WORK_W][:WORK_H, :WORK_W]
+            z = world_z(dsm, fr["cam_pos"], fr["cam_quat_xyzw"], float(fr["hfov_deg"]))
+            near = np.isfinite(z) & (dsm < EVAL_MAX_RANGE)
+            drop = near & (z < feet_z - DROP_MIN) & ~obst
+            level = near & walk & (z >= feet_z - 0.3)
+            if np.isfinite(final_px).any():
+                row["final_drop"] = float(np.nanmean(final_px[drop])) if drop.any() else None
+                row["final_level"] = float(np.nanmean(final_px[level])) if level.any() else None
+                ep_px["level"].append(final_px[level][::5])
+                ep_px["drop"].append(final_px[drop][::5])
+                ep_px["obst"].append(final_px[obst & near][::5])
             metrics.append(row)
 
             # video: rgb + superpixel edges | trav | confidence | final | aabbs ground truth
@@ -278,18 +321,31 @@ def main(data_dir, out_dir):
             writer.append_data(np.concatenate([np.repeat(np.repeat(pp, 2, 0), 2, 1) for pp in panels], 1))
             if fi % 50 == 0:
                 print(f"[wvn] {ep} frame {fi}/{len(frames)} buffer={len(buf_y)} bal_acc={row.get('bal_acc')}")
+                if os.environ.get("WVN_DEBUG") and rec_mu is not None:
+                    print(f"[wvn]   labels>0.5 {float((buf_y > 0.5).float().mean()):.2f} label mean {float(buf_y.mean()):.2f} | "
+                          f"rec walked mu={rec_mu:.4f} sd={rec_sd:.4f} | this frame rec p10/50/90="
+                          f"{np.percentile(r.cpu().numpy(), [10, 50, 90]).round(4)} conf mean {float(conf.mean()):.2f}")
 
         while pending:  # end of episode: label the remaining frames with what was walked
             label_frame(pending.pop(0), np.inf)
         writer.close()
+        pos = np.concatenate(ep_px["level"]) if ep_px["level"] else np.empty(0)
+        summaries[ep] = {"reached": bool(state.get("reached", False)),
+                         **{f"auroc_level_vs_{k}": auroc(pos, np.concatenate(ep_px[k])) if ep_px[k] else None
+                            for k in ("drop", "obst")}}
+        ep_px = {"level": [], "drop": [], "obst": []}
 
     with open(os.path.join(out_dir, "metrics.json"), "w") as f:
         json.dump(metrics, f)
     for ep in sorted({r["ep"] for r in metrics}):
-        rows = [r for r in metrics if r["ep"] == ep and r.get("bal_acc") is not None]
-        summ = {k: np.mean([r[k] for r in rows if r.get(k) is not None]) for k in
-                ("bal_acc", "final_floor", "final_stairs", "final_wall", "final_railing")}
-        print(f"[wvn] {ep} summary: " + " ".join(f"{k}={v:.2f}" for k, v in summ.items()))
+        rows = [r for r in metrics if r["ep"] == ep]
+        summ = {k: np.mean([r[k] for r in rows if r.get(k) is not None] or [np.nan]) for k in
+                ("final_floor", "final_stairs", "final_wall", "final_railing", "final_level", "final_drop")}
+        summ.update({k: v for k, v in summaries[ep].items() if k != "reached"})
+        print(f"[wvn] {ep} (reached={summaries[ep]['reached']}) summary: "
+              + " ".join(f"{k}={v:.2f}" if v is not None else f"{k}=n/a" for k, v in summ.items()))
+    with open(os.path.join(out_dir, "summary.json"), "w") as f:
+        json.dump(summaries, f, indent=1)
     torch.save(model.state_dict(), os.path.join(out_dir, "model.pt"))
 
 

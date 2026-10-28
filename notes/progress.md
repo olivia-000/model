@@ -126,6 +126,12 @@
   輸出 `training_data/wvn/stair_usd_try1_out/`（ep00N.mp4、每幀 trav/conf/final npz、metrics.json、model.pt）。
   結果（對 aabbs 語意評估）：可走 vs 障礙 AUROC 0.89 / 0.92 / 0.91（ep1/2/3）；ep3 平均 final：牆 0.02、欄杆 0.05、樓梯 0.45、地板 0.30。
   可通行分數頭幾乎沒學到東西（全部約 0.7–0.8，因為三趟都走得順、沒有負樣本），區分能力全來自信心值（重建誤差）。
+- **U 型場景防摔測試**（無欄杆）：加 `VIPLANNER_NO_EDGE_GUARD=1`（`run_stair_usd.sh`：`NO_EDGE_GUARD=1`）關掉虛擬邊緣牆。
+  leo 在 U 型出生點陷進地板卡死（腳 z=-0.25，未修，資料留 `ushape_noguard_leo_stuck/`）→ 改 growin：
+  **3 趟全失敗**：ep1 從第一段樓梯側邊（+y）掉下 2 次後翻倒、ep2 掉下翻倒、ep3 卡在第一段樓梯頂 (-1.4,-1.0) 到 13000 步。
+  → 沒有虛擬邊緣牆，ViPlanner + 步態守不住無欄杆樓梯。資料 `training_data/wvn/ushape_noguard_growin/`。
+- **WVN 在 U 型場景失效**：信心值幾乎全為 0（當前幀重建誤差是走過區域的 10–30 倍）；落差 vs 同層可走 AUROC 0.16–0.34（<0.5，落差反而分數較高）。
+  加信心值標準差下限（`CONF_SD_MIN_REL`）無改善。結果 `ushape_noguard_growin_out(_v2)/`；`WVN_DEBUG=1` 印診斷。
 
 ## 活躍問題
 | 問題 | 狀態 |
