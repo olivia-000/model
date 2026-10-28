@@ -117,6 +117,10 @@
   排除 `training_data/*/depth`、`*/semantics`、`percep_debug_down`）。
 - **git init**：commit `495db46`、tag `v2026-10-28`（只收程式碼/設定/notes，大檔見 `.gitignore`）。之後改動可用 `git diff v2026-10-28`。
 - 方向討論（細節在 history.md 10-28）：aabbs 是模擬真值、實機不可用；用戶希望靠視覺語意自主導航，傾向減少場景專屬手寫規則。
+- **WVN 第 1 步完成**：`viplanner_control.py` 加 `VIPLANNER_SAVE_WVN=1`（`run_stair_usd.sh`：`SAVE_WVN=1 [WVN_DIR=名稱]`），
+  每 replan tick 存 `ep###/frame_#####.npz`（rgb/depth/sem/sem_truth/相機位姿/traj_cam/traj_world/fear），每步存 `ep###/state.npz`
+  （真實機身位姿、實際/指令速度、腳位置）。預設設定錄 3 趟 → `training_data/wvn/stair_usd_try1/`（1.6 GB，948 幀，3/3 到 3F，約 2500 步/趟）。
+  相機實際為直式 960×600、HFOV 78°。第一次啟動遇 Hydra 啟動 segfault（已知偶發），重跑即正常。
 
 ## 活躍問題
 | 問題 | 狀態 |
