@@ -121,6 +121,11 @@
   每 replan tick 存 `ep###/frame_#####.npz`（rgb/depth/sem/sem_truth/相機位姿/traj_cam/traj_world/fear），每步存 `ep###/state.npz`
   （真實機身位姿、實際/指令速度、腳位置）。預設設定錄 3 趟 → `training_data/wvn/stair_usd_try1/`（1.6 GB，948 幀，3/3 到 3F，約 2500 步/趟）。
   相機實際為直式 960×600、HFOV 78°。第一次啟動遇 Hydra 啟動 segfault（已知偶發），重跑即正常。
+  第一次錄的沒有腳位置（`_foot_view` 原本只在 LEGODOM_DUMP 開）→ 改成 SAVE_WVN 也開，重錄（3/3 到 3F，1047 幀）；舊的留在 `stair_usd_try1_nofeet/`。
+- **WVN 第 2 步完成**：精簡重寫 `training_data/tools/wvn_offline.py`（conda env `wvn`，複製自 mask2former_env + scikit-image/imageio）。
+  輸出 `training_data/wvn/stair_usd_try1_out/`（ep00N.mp4、每幀 trav/conf/final npz、metrics.json、model.pt）。
+  結果（對 aabbs 語意評估）：可走 vs 障礙 AUROC 0.89 / 0.92 / 0.91（ep1/2/3）；ep3 平均 final：牆 0.02、欄杆 0.05、樓梯 0.45、地板 0.30。
+  可通行分數頭幾乎沒學到東西（全部約 0.7–0.8，因為三趟都走得順、沒有負樣本），區分能力全來自信心值（重建誤差）。
 
 ## 活躍問題
 | 問題 | 狀態 |

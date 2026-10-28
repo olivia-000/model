@@ -694,9 +694,9 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         _cs.initialize()
     print("[viplanner] foot ContactSensor prims initialized")
     # true foot world positions, recorded only with VIPLANNER_LEGODOM_DUMP to check the URDF leg
-    # kinematics against the simulated robot
+    # kinematics against the simulated robot (and with VIPLANNER_SAVE_WVN, for WVN's footprint labels)
     _foot_view = None
-    if _os_check.environ.get("VIPLANNER_LEGODOM_DUMP"):
+    if _os_check.environ.get("VIPLANNER_LEGODOM_DUMP") or _os_check.environ.get("VIPLANNER_SAVE_WVN") == "1":
         try:
             from isaacsim.core.prims import XFormPrim
             _foot_view = XFormPrim([f"{dog_prim_path}/{_leg}_foot" for _leg in _LEG_ORDER], name="feet_truth")
