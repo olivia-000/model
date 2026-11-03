@@ -1491,15 +1491,15 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         # Keep only the four visualization topics the user needs for debugging: RGB, depth,
         # segmentation, and the route + point-cloud view. Everything else is disabled to keep
         # RViz responsive and avoid flooding the control loop with unnecessary ROS messages.
-        pc_pub = pc_node.create_publisher(PointCloud2, "/go2/points", 1)
+        pc_pub = None  # user 2026-11-03: no point cloud for now, only segmentation + depth in rviz
         sem_pub = pc_node.create_publisher(Image, "/go2/semantic_view", 1)
         sem_truth_pub = None
         sem_extra_pub = None
         from visualization_msgs.msg import Marker as _RouteMarkerMsg
         depth_pub = pc_node.create_publisher(Image, "/go2/depth_view", 1)
-        route_pub = pc_node.create_publisher(_RouteMarkerMsg, "/go2/route", 200)
+        route_pub = None  # (route markers off too -- same request)
         _chase_pub = None
-        print("[viplanner] RViz view restricted to: /go2/points, /go2/semantic_view, /go2/depth_view, /go2/route")
+        print("[viplanner] RViz view restricted to: /go2/semantic_view, /go2/depth_view")
         # M2F=ros hook restored (user 2026-11-03: "通行政策沒有接進來" -- the debug-view trim above had
         # dropped it, so ViPlanner got ground-truth semantics and the policy never applied). /camera/depth
         # and /viplanner/waypoints are only published for other consumers, so they stay off here.
