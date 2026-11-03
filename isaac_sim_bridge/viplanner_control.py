@@ -2871,10 +2871,10 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     if _diag_fear_prev is not None:
                         _diag_fear_deltas.append(abs(fear_val - _diag_fear_prev))
                     _diag_fear_prev = fear_val
-                    # hybrid off the stairs: a point further along ViPlanner's path (~2.5 m) -- the near end
+                    # hybrid off the stairs: a point further along ViPlanner's path (~2 m; 2.5 m cut the corners onto the grass) -- the near end
                     # wobbled ~0..100 deg replan to replan and swung the head; heavier smoothing instead lagged
                     # into an S-shaped walk (2026-11-03)
-                    idx = min(25 if GUIDANCE == "hybrid" and not on_stairs else LOOKAHEAD_IDX, traj_cam.shape[1] - 1)
+                    idx = min(20 if GUIDANCE == "hybrid" and not on_stairs else LOOKAHEAD_IDX, traj_cam.shape[1] - 1)
                     px, py = traj_cam[0, idx, 0].item(), traj_cam[0, idx, 1].item()
                     new_heading_error = math.atan2(py, px)
 
