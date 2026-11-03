@@ -2871,7 +2871,10 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     if _diag_fear_prev is not None:
                         _diag_fear_deltas.append(abs(fear_val - _diag_fear_prev))
                     _diag_fear_prev = fear_val
-                    idx = min(LOOKAHEAD_IDX, traj_cam.shape[1] - 1)
+                    # hybrid off the stairs: a point further along ViPlanner's path (~2.5 m) -- the near end
+                    # wobbled ~0..100 deg replan to replan and swung the head; heavier smoothing instead lagged
+                    # into an S-shaped walk (2026-11-03)
+                    idx = min(25 if GUIDANCE == "hybrid" and not on_stairs else LOOKAHEAD_IDX, traj_cam.shape[1] - 1)
                     px, py = traj_cam[0, idx, 0].item(), traj_cam[0, idx, 1].item()
                     new_heading_error = math.atan2(py, px)
 
@@ -2906,11 +2909,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     # cost, which is exactly the "frozen position + climbing CPU" failure mode this
                     # is guarding against.
                     if math.isfinite(new_heading_error) and math.isfinite(fear_val):
-                        # hybrid off the stairs: heavier smoothing of ViPlanner's heading -- on the walkway it
-                        # jumped between ~0 and ~100 deg replan to replan and the head swung (2026-11-03)
-                        _hs = 0.15 if GUIDANCE == "hybrid" and not on_stairs else HEADING_SMOOTH_RATE
-                        _heading_cos += (math.cos(new_heading_error) - _heading_cos) * _hs
-                        _heading_sin += (math.sin(new_heading_error) - _heading_sin) * _hs
+                        _heading_cos += (math.cos(new_heading_error) - _heading_cos) * HEADING_SMOOTH_RATE
+                        _heading_sin += (math.sin(new_heading_error) - _heading_sin) * HEADING_SMOOTH_RATE
                         heading_error = math.atan2(_heading_sin, _heading_cos)
                     else:
                         print(f"[viplanner] WARNING: non-finite planner output at step {step} "
