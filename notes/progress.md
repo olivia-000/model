@@ -157,6 +157,9 @@
   ① `GUIDANCE=full` 用 aabbs 子目標一路帶上去；② 狗走近／站上平台後 Mask2Former 改判草地為 `floor`，就不會被擋。
   另：有一幀幾乎整張（含牆）都被判成 terrain，Mask2Former 在這場景不穩。
 - 除錯工具（scratchpad，未入 repo）：每幀存 rgb + 類別 ID 的 ROS 訂閱腳本。
+- `GUIDANCE=off VIA_WAYPOINTS=1`（第一目標 = 平台 (3.4,4.49)，在草地上）再跑：狗照樣走過草地，step 851 到達目標。
+  爬樓梯時 terrain 只佔畫面下緣 1–15%（被塗黑、fear 0.4–0.5 減速），靠近平台後草地**跑出相機視野**（growin 相機水平安裝、
+  爬樓梯機身仰起，畫面幾乎全是牆），ViPlanner 看不到腳下草地。另外 debug_draw 的路徑線會畫進相機影像（汙染 Mask2Former 輸入）。
 
 ## 活躍問題
 | 問題 | 狀態 |
