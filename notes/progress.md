@@ -160,6 +160,10 @@
 - `GUIDANCE=off VIA_WAYPOINTS=1`（第一目標 = 平台 (3.4,4.49)，在草地上）再跑：狗照樣走過草地，step 851 到達目標。
   爬樓梯時 terrain 只佔畫面下緣 1–15%（被塗黑、fear 0.4–0.5 減速），靠近平台後草地**跑出相機視野**（growin 相機水平安裝、
   爬樓梯機身仰起，畫面幾乎全是牆），ViPlanner 看不到腳下草地。另外 debug_draw 的路徑線會畫進相機影像（汙染 Mask2Former 輸入）。
+- growin 相機加 `VIPLANNER_CAM_TILT_DEG`（`run_stair_usd.sh`：`CAM_TILT=度`，預設 0 = 水平）。`CAM_TILT=20` 再跑：
+  草地從樓梯中段到站上平台**一路都看得到、都被塗黑**（terrain 判斷穩定很多），但狗照樣走上去，step 698 到達平台目標。
+  → ViPlanner 不是硬性約束：目標在黑色區域裡、且黑色區域深度是平的，它仍會規劃穿過去。要「不准過」需要規劃後的檢查（路徑經過禁止像素就停）。
+- rviz：`go2_route.rviz` 可正常開；另做含 `/camera/rgb` 的設定會讓 foxy rviz2 啟動即 double free，已刪。
 
 ## 活躍問題
 | 問題 | 狀態 |

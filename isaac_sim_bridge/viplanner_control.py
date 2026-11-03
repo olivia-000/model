@@ -317,7 +317,11 @@ elif ROBOT == "growin":
     # see-through-the-floor problem CAMERA_NEAR_CLIP=0.2 was set for), so this keeps 0.2 until the
     # user decides.
     CAMERA_LOCAL_POS = np.array([0.49539, 0.0, 0.105], dtype=np.float32)
-    CAMERA_LOCAL_QUAT_WXYZ = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    # VIPLANNER_CAM_TILT_DEG (CAM_TILT= in run_stair_usd.sh, user request 2026-11-03): tilt cam_front
+    # this many degrees DOWN. Level, it looked over the first landing while climbing (body pitched up)
+    # and lost the grass mat under its feet; 0 = the xacro's level mount.
+    _cam_tilt = math.radians(float(_os_check.environ.get("VIPLANNER_CAM_TILT_DEG") or 0.0)) / 2.0
+    CAMERA_LOCAL_QUAT_WXYZ = np.array([math.cos(_cam_tilt), 0.0, math.sin(_cam_tilt), 0.0], dtype=np.float32)
     CAMERA_HFOV_DEG = 87.0
     CAMERA_RES = (640, 360)
     CHASE_DIST, CHASE_HEIGHT = 2.0, 1.05
