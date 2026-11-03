@@ -252,14 +252,17 @@ ROBOT = _os_check.environ.get("VIPLANNER_ROBOT") or "go2"
 #   full          (default) unchanged: stairs sub-goal + heading straight at that sub-goal
 #   planner_steer ViPlanner is still GIVEN the stairs sub-goal, but the heading is its own path's
 #   off           no sub-goal either: ViPlanner gets the real goal and steers by its own path
+#   hybrid        (user request 2026-11-03) planner_steer on flat ground -- ViPlanner's own path keeps it on
+#                 a walkway -- and full on the stairs and within 1.5 m of the stairs sub-goal: with
+#                 planner_steer it circled at the foot of the unrailed U-scene flight and slid off its sides
 # Wall repulsion, virtual edge strips, centerline assist, fear slowdown and the stall watchdog
 # stay on in every mode.
 GUIDANCE = _os_check.environ.get("VIPLANNER_GUIDANCE") or "full"
 # "perception" (2026-10-14): the stairs sub-goal comes from stair_perception.py -- the semantic image's
 # stairs pixels + depth -- instead of the scene's aabbs; steering goes to that sub-goal as in "full".
 # Still read from aabbs in this mode: wall / edge repulsion and the stall watchdog (safety net only).
-if GUIDANCE not in ("full", "planner_steer", "off", "perception"):
-    raise ValueError(f"unknown VIPLANNER_GUIDANCE {GUIDANCE!r} (expected full / planner_steer / off / perception)")
+if GUIDANCE not in ("full", "planner_steer", "off", "perception", "hybrid"):
+    raise ValueError(f"unknown VIPLANNER_GUIDANCE {GUIDANCE!r} (expected full / planner_steer / off / perception / hybrid)")
 CAMERA_FAR_CLIP = None                    # m; None keeps the camera prim's own far clipping distance
 # Extra cameras used ONLY to find stairs (GUIDANCE=perception); ViPlanner itself still sees the main
 # camera only. (name, local xyz, local rpy [rad, URDF order], horizontal FOV deg), 640 x 360 each.
@@ -734,8 +737,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # /go2/chase_view. Watching only -- nothing reads it back.
     _chase_cam = None
     if _os_check.environ.get("VIPLANNER_CHASE_VIEW") == "1":
-        # 640x360 (was 960x540, 2.25x the pixels to render every frame -- lag, 2026-11-03)
-        _chase_cam = Camera(prim_path="/World/ChaseCamera", name="chase_camera", resolution=(640, 360))
+        # 480x270 (was 960x540, then 640x360: render + rclpy's Python copy cost ~35 ms a frame -- lag, 2026-11-03)
+        _chase_cam = Camera(prim_path="/World/ChaseCamera", name="chase_camera", resolution=(480, 270))
         _chase_cam.initialize()
         _chase_cam.set_horizontal_aperture(horizontal_aperture)
         _chase_cam.set_focal_length(horizontal_aperture / (2 * math.tan(math.radians(70.0) / 2)))
@@ -2839,7 +2842,9 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     # approach as the wall-repulsion escape), bypassing the network's prediction
                     # entirely for this one signal -- fear_val above still comes from the network,
                     # so obstacle-based slowdown still applies while seeking.
-                    if seeking_stairs and GUIDANCE in ("full", "perception"):
+                    _hybrid_full = GUIDANCE == "hybrid" and (on_stairs or math.hypot(
+                        planning_goal[0] - base_pos[0], planning_goal[1] - base_pos[1]) < 1.5)
+                    if seeking_stairs and (GUIDANCE in ("full", "perception") or _hybrid_full):
                         to_stairs = np.array(
                             [planning_goal[0] - base_pos[0], planning_goal[1] - base_pos[1], 0.0], dtype=np.float32
                         )
