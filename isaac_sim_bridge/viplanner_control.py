@@ -1898,8 +1898,13 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     _cf["dir"] = _cf["dir"] / max(np.linalg.norm(_cf["dir"]), 1e-6)
                     _cf["pos"] = base_pos[:2].copy()
                 forward_dir = np.array([_cf["dir"][0], _cf["dir"][1], 0.0], dtype=np.float32)
-                chase_eye = base_pos - forward_dir * CHASE_DIST + np.array([0.0, 0.0, CHASE_HEIGHT], dtype=np.float32)
-                chase_target = base_pos + np.array([0.0, 0.0, 0.25], dtype=np.float32)
+                # position low-passed too (user: "左右晃的時候不要跟著它晃，跟著它前進就好"): the body's
+                # side-to-side sway averages out, forward progress (and stairs height) still comes through
+                if _cf.get("cam_pos") is None:
+                    _cf["cam_pos"] = base_pos.astype(np.float32).copy()
+                _cf["cam_pos"] = 0.9 * _cf["cam_pos"] + 0.1 * base_pos.astype(np.float32)
+                chase_eye = _cf["cam_pos"] - forward_dir * CHASE_DIST + np.array([0.0, 0.0, CHASE_HEIGHT], dtype=np.float32)
+                chase_target = _cf["cam_pos"] + np.array([0.0, 0.0, 0.25], dtype=np.float32)
                 if not _HEADLESS and not _free_camera and step % 4 == 1:  # FREE_CAMERA=1: the user drives the viewport
                     set_camera_view(chase_eye, chase_target)
                 if _chase_cam is not None:
