@@ -1584,6 +1584,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         _legodom_dump = {} if _legodom_dump_path else None
         _fear_stop_state.update(latched=False, clear=0, scan=None)
         on_stairs = False  # set every replan; read every step by the hybrid wall-steer gate
+        _chase_follow = {"pos": None, "dir": None}  # chase view: smoothed walking direction
 
         obs_history = deque([np.zeros(45, dtype=np.float32) for _ in range(OBS_HISTORY_LEN)], maxlen=OBS_HISTORY_LEN)
         last_actions = np.zeros(12, dtype=np.float32)
@@ -1884,7 +1885,19 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             # the chase camera (a plain USD pose, no command stack) moves + publishes every 2nd step: at the
             # ~20 steps/s the sim really runs, every 8th step gave rviz only ~2.5 frames/s (2026-11-03)
             if (not _free_camera and step % 4 == 1) or (_chase_cam is not None and step % 2 == 1):
-                forward_dir = quat_rotate_wxyz(base_quat, np.array([1.0, 0.0, 0.0], dtype=np.float32))
+                # the view follows where the dog has been GOING, not where it points (user 2026-11-03: no
+                # left-right swing with its head): heading of the smoothed walking direction, updated only
+                # once it has moved, so turning on the spot doesn't swing the camera either
+                _cf = _chase_follow
+                if _cf["pos"] is None:
+                    _cf["pos"] = base_pos[:2].copy()
+                    _cf["dir"] = quat_rotate_wxyz(base_quat, np.array([1.0, 0.0, 0.0], dtype=np.float32))[:2]
+                _moved = base_pos[:2] - _cf["pos"]
+                if np.linalg.norm(_moved) > 0.3:
+                    _cf["dir"] = 0.85 * _cf["dir"] + 0.15 * _moved / np.linalg.norm(_moved)
+                    _cf["dir"] = _cf["dir"] / max(np.linalg.norm(_cf["dir"]), 1e-6)
+                    _cf["pos"] = base_pos[:2].copy()
+                forward_dir = np.array([_cf["dir"][0], _cf["dir"][1], 0.0], dtype=np.float32)
                 chase_eye = base_pos - forward_dir * CHASE_DIST + np.array([0.0, 0.0, CHASE_HEIGHT], dtype=np.float32)
                 chase_target = base_pos + np.array([0.0, 0.0, 0.25], dtype=np.float32)
                 if not _HEADLESS and not _free_camera and step % 4 == 1:  # FREE_CAMERA=1: the user drives the viewport
