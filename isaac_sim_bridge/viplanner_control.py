@@ -820,6 +820,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # /segmentation/filtered is turned into ViPlanner colours here. Each replan tick waits for the
     # segmentation of its own frame (matched by header stamp), like the blocking HTTP call.
     _M2F_ROS = _os_check.environ.get("VIPLANNER_M2F") == "ros"
+    _FEAR_STOP = float(_os_check.environ.get("VIPLANNER_FEAR_STOP") or 0.0)
     _USE_M2F = _os_check.environ.get("VIPLANNER_M2F") == "1" or _M2F_ROS
     _m2f_url = _os_check.environ.get("VIPLANNER_M2F_URL") or "http://127.0.0.1:8765/seg"
     _m2f_stat = {"ok": 0, "fail": 0, "ms": 0.0}
@@ -864,6 +865,13 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             if (_f.height, _f.width, _f.encoding) != (_h, _w, "mono8"):
                 raise RuntimeError(f"unexpected segmentation {_f.width}x{_f.height} {_f.encoding}")
             _ids = np.frombuffer(_f.data, dtype=np.uint8).reshape(_h, _f.step)[:, :_w]
+            # share of the frame the traversability policy relabelled (raw vs filtered of this frame;
+            # the raw one goes out before the filter's) -- gates FEAR_STOP
+            _r = _m2f_ros.get("raw")
+            _m2f_ros["denied_frac"] = 0.0
+            if _r is not None and (_r.header.stamp.sec, _r.header.stamp.nanosec) == _stamp:
+                _m2f_ros["denied_frac"] = float(
+                    (np.frombuffer(_r.data, dtype=np.uint8).reshape(_h, _r.step)[:, :_w] != _ids).mean())
             _m2f_stat["ok"] += 1
             _m2f_stat["ms"] += (_time.time() - _t0) * 1000.0
             if _m2f_stat["ok"] % 200 == 0:
@@ -1445,6 +1453,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             _m2f_ros["path_pub"] = pc_node.create_publisher(_PathMsg, "/viplanner/waypoints", 1)
             pc_node.create_subscription(Image, "/segmentation/filtered",
                                         lambda m: _m2f_ros.__setitem__("filtered", m), 1)
+            pc_node.create_subscription(Image, "/segmentation/raw",
+                                        lambda m: _m2f_ros.__setitem__("raw", m), 1)
             print("[viplanner] M2F=ros: publishing /camera/rgb, /camera/depth, /viplanner/waypoints; "
                   "subscribed to /segmentation/filtered")
     except Exception as e:
@@ -3154,6 +3164,19 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                 print(f"[viplanner] DIAG sign-flip at step {step}: ViPlanner wz={_viplanner_target_wz:.2f} "
                       f"-> final target_wz={target_wz:.2f} (heading_err_deg={math.degrees(heading_error):.1f}, "
                       f"wall_dist={wall_dist:.2f}, centerline_active={_c_axis is not None} ({_c_axis})")
+
+            # VIPLANNER_FEAR_STOP=<fear> (FEAR_STOP= in run_stair_usd.sh, user request 2026-11-03: stop in
+            # front of ground the traversability policy forbids): stand still while ViPlanner's fear is
+            # above this -- it found no acceptable path. Opt-in: a standing robot's view doesn't change,
+            # so it waits there for good (the deadlock MIN_VX_SCALE above was set to avoid). With M2F=ros
+            # only when the policy relabelled >= 2% of the frame: at the foot of the stairs Mask2Former
+            # took the close-up steps for wall (fear 0.87) and it froze there with no grass in view.
+            _fear_stop_gate = _m2f_ros.get("denied_frac", 0.0) >= 0.02 if _M2F_ROS else True
+            if _FEAR_STOP > 0 and fear_val > _FEAR_STOP and _fear_stop_gate:
+                target_vx, target_wz = 0.0, 0.0
+                if step % 100 == 0:
+                    print(f"[viplanner] FEAR_STOP: fear {fear_val:.2f} > {_FEAR_STOP:.2f}, policy-denied "
+                          f"{100 * _m2f_ros.get('denied_frac', 0.0):.0f}% of the frame, standing still at step {step}")
 
             SMOOTH_RATE = 0.15
             vx += (target_vx - vx) * SMOOTH_RATE

@@ -1,9 +1,10 @@
 """Traversability policy filter between Mask2Former and ViPlanner (M2F=ros in run_stair_usd.sh).
 
-Pixels of classes the policy forbids are relabelled "static" -- black (0,0,0) in ViPlanner's colour
-scheme, trained as an obstacle (OBSTACLE_LOSS) -- so ViPlanner plans around them.
+Pixels of classes the policy forbids are relabelled as an obstacle class (policy key "deny_as",
+default "static" = black; every obstacle class has the top cost, OBSTACLE_LOSS) so ViPlanner plans
+around them.
     /segmentation/raw       sensor_msgs/Image mono8   (in)  ViPlanner class IDs (m2f_worker.py)
-    /traversability/policy  std_msgs/String           (in)  JSON {"deny": [...], "allow": [...]}
+    /traversability/policy  std_msgs/String           (in)  JSON {"deny": [...], "allow": [...], "deny_as": "wall"}
     /segmentation/filtered  sensor_msgs/Image mono8   (out) same header as the input
 The policy keys are described in policy.yaml, which is loaded at start-up; each policy message
 replaces the whole current policy.
@@ -51,11 +52,15 @@ class TraversabilityFilter(Node):
         if allow is not None:
             deny |= GROUND - set(allow)
         deny &= set(VIP_ID)
+        deny_as = policy.get("deny_as") or "static"
+        if deny_as not in VIP_ID:
+            self.get_logger().warn(f"unknown deny_as class {deny_as!r}, using static")
+            deny_as = "static"
         lut = np.arange(256, dtype=np.uint8)
         for name in deny:
-            lut[VIP_ID[name]] = STATIC_ID
+            lut[VIP_ID[name]] = VIP_ID[deny_as]
         self.lut = lut
-        self.get_logger().info(f"policy: deny {sorted(deny) or 'nothing'}")
+        self.get_logger().info(f"policy: deny {sorted(deny) or 'nothing'} -> {deny_as}")
 
     def on_policy(self, msg):
         try:
