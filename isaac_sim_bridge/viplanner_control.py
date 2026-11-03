@@ -2928,7 +2928,10 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                         _ghost_plans.append((step, wp_idx, float(fear_val), pts.copy(),
                                              np.asarray(planning_goal, dtype=np.float32).copy()))
                     draw_iface.clear_lines()
-                    if pts.shape[0] >= 2:
+                    # the debug lines are drawn into every RTX camera, not just the window: skip them headless
+                    # (nobody sees the window; /go2/route has the plan) and with M2F=ros, where they ran through
+                    # the colour image Mask2Former segments (a bright green stroke it labelled floor, 2026-11-03)
+                    if pts.shape[0] >= 2 and not (_HEADLESS or _M2F_ROS):
                         color = (1.0, 0.4, 0.1, 1.0) if fear_val > FEAR_THRESHOLD else (0.4, 1.0, 0.1, 1.0)
                         starts = [pts[i].tolist() for i in range(pts.shape[0] - 1)]
                         ends = [pts[i + 1].tolist() for i in range(pts.shape[0] - 1)]

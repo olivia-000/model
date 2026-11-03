@@ -204,6 +204,11 @@
 - 新增 `/go2/chase_view`（sensor_msgs/Image rgb8，480×270，約 6 Hz）：另一台算繪相機放在 viewport 追蹤位置，給 rviz 看。
   `run_stair_usd.sh`：`CHASE_VIEW=1` 開；`HEADLESS=1` 用 `--no-window` 不開 Isaac 視窗並自動開 CHASE_VIEW（headless 實測可跑、topic 有畫面）。
   注意：指令換行沒加 `\` 時，前半行的 SCENE/ROBOT 等不會傳進腳本 → 開成預設 stair_usd 場景。
+- debug_draw 的 ViPlanner 路徑線會畫進所有 RTX 相機（含狗相機 → 汙染 Mask2Former）→ HEADLESS 或 M2F=ros 時不畫。
+- 卡頓：headless 與有視窗速度差不多（~16 vs 17 步/秒，目標 50）；kit 只用約 2 核。每 8 步一次 replan 的那步最長 ~365 ms
+  （M2F 來回 87 ms，其中模型 31 ms、其餘是 foxy Python 傳大圖；另有 /camera/depth 2.3 MB、點雲、ViPlanner 等），全部串行。
+- headless 第 2 趟：轉角沒卡（自己沿步道走到 Stair A）；但 Stair A 上不去／掉下：第一次爬 1–2 階往北滑落側邊，
+  第二次（step 3400–3700）爬到第 4 階往南掉到 1F。無欄杆樓梯上 planner_steer 守不住兩側。
 
 ## 活躍問題
 | 問題 | 狀態 |
