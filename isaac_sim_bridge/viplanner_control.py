@@ -576,6 +576,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # orbit/pan the viewport themselves while the control loop runs. Off by default to keep the
     # existing chase-view behavior for callers that rely on it (e.g. the stairs scene pipeline).
     _free_camera = _os_check.environ.get("VIPLANNER_FREE_CAMERA") == "1"
+    _HEADLESS = _os_check.environ.get("VIPLANNER_HEADLESS") == "1"  # HEADLESS=1: Isaac Sim with --no-window
 
     # IMPORTANT: PhysX must claim its own CUDA/GPU context before PyTorch touches CUDA at all --
     # creating a CUDA tensor (even a bare torch.zeros(..., device="cuda")) before timeline.play()
@@ -727,6 +728,17 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     camera.set_focal_length(focal_length)
     camera.set_clipping_range(near_distance=CAMERA_NEAR_CLIP, far_distance=CAMERA_FAR_CLIP)
     camera.add_distance_to_image_plane_to_frame()
+    # VIPLANNER_CHASE_VIEW=1 (CHASE_VIEW=1, on by itself with HEADLESS=1 in run_stair_usd.sh; user request
+    # 2026-11-03: watch from rviz instead of the Isaac Sim window): a second, render-only camera at the
+    # viewport's chase pose (CHASE_DIST behind, CHASE_HEIGHT above, looking at the dog), published as
+    # /go2/chase_view. Watching only -- nothing reads it back.
+    _chase_cam = None
+    if _os_check.environ.get("VIPLANNER_CHASE_VIEW") == "1":
+        _chase_cam = Camera(prim_path="/World/ChaseCamera", name="chase_camera", resolution=(960, 540))
+        _chase_cam.initialize()
+        _chase_cam.set_horizontal_aperture(horizontal_aperture)
+        _chase_cam.set_focal_length(horizontal_aperture / (2 * math.tan(math.radians(70.0) / 2)))
+        _chase_cam.set_clipping_range(near_distance=0.05, far_distance=100.0)
     # extra stair-finding cameras (see EXTRA_CAMERAS); VIPLANNER_EXTRA_CAMS=0 turns them off
     _extra_cams = []
     if GUIDANCE == "perception" and EXTRA_CAMERAS and _os_check.environ.get("VIPLANNER_EXTRA_CAMS", "1") != "0":
@@ -1426,6 +1438,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     sem_extra_pub = None
     depth_pub = None
     route_pub = None
+    _chase_pub = None
     try:
         import rclpy
         from sensor_msgs.msg import PointCloud2, PointField, Image
@@ -1448,6 +1461,9 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         from visualization_msgs.msg import Marker as _RouteMarkerMsg
         depth_pub = pc_node.create_publisher(Image, "/go2/depth_view", 1)
         route_pub = pc_node.create_publisher(_RouteMarkerMsg, "/go2/route", 200)
+        if _chase_cam is not None:
+            _chase_pub = pc_node.create_publisher(Image, "/go2/chase_view", 1)
+            print("[viplanner] publishing the third-person chase view on /go2/chase_view")
         print("[viplanner] publishing for rviz2: /go2/points, /go2/semantic_view, /go2/depth_view, /go2/route")
         if _M2F_ROS:
             from nav_msgs.msg import Path as _PathMsg
@@ -1830,7 +1846,22 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                 forward_dir = quat_rotate_wxyz(base_quat, np.array([1.0, 0.0, 0.0], dtype=np.float32))
                 chase_eye = base_pos - forward_dir * CHASE_DIST + np.array([0.0, 0.0, CHASE_HEIGHT], dtype=np.float32)
                 chase_target = base_pos + np.array([0.0, 0.0, 0.25], dtype=np.float32)
-                set_camera_view(chase_eye, chase_target)
+                if not _HEADLESS:  # no viewport to move without a window
+                    set_camera_view(chase_eye, chase_target)
+                if _chase_cam is not None:
+                    _cd = chase_target - chase_eye
+                    _cy, _cp = math.atan2(_cd[1], _cd[0]), -math.atan2(_cd[2], math.hypot(_cd[0], _cd[1]))
+                    _chase_cam.set_world_pose(chase_eye, quat_mul_wxyz(
+                        np.array([math.cos(_cy / 2), 0.0, 0.0, math.sin(_cy / 2)], dtype=np.float32),
+                        np.array([math.cos(_cp / 2), 0.0, math.sin(_cp / 2), 0.0], dtype=np.float32)), camera_axes="world")
+                    if _chase_pub is not None and step % 8 == 1:  # ~6 Hz at 50 Hz control
+                        try:
+                            _crgba = _chase_cam.get_rgba()
+                            if _crgba is not None and getattr(_crgba, "ndim", 0) == 3:
+                                _chase_pub.publish(make_image_msg(np.asarray(_crgba)[..., :3].astype(np.uint8),
+                                                                  frame_id="chase_camera"))
+                        except Exception as e:
+                            print("[viplanner] WARNING: chase view publish failed:", repr(e))
 
             if _RATES is None:
                 _do_plan = step % REPLAN_EVERY_N_STEPS == 1

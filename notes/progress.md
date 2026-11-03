@@ -200,6 +200,10 @@
   隨機左右時行人在偏南 0.3 m → 狗從南側踩草繞過、在草地上被鎖；改成固定在行進方向右側 0.5 m → **從左側 1.1 m 空間繞過、沒踩草**。
 - 但 Stair A 上不去：步道南段到樓梯口只有約 1 m 直線，狗要 90° 左轉才能對準第一階，轉過頭從樓梯北側擦過、卡在樓梯側面，
   看門狗退回後在入口前打轉（step 1700–2800）。上一趟同設定有爬上去，屬於不穩定。
+  → 步道轉角往西移（`WALKWAY_TURN_BACK=1.8`），樓梯前留約 1.8 m 直線。
+- 新增 `/go2/chase_view`（sensor_msgs/Image rgb8，480×270，約 6 Hz）：另一台算繪相機放在 viewport 追蹤位置，給 rviz 看。
+  `run_stair_usd.sh`：`CHASE_VIEW=1` 開；`HEADLESS=1` 用 `--no-window` 不開 Isaac 視窗並自動開 CHASE_VIEW（headless 實測可跑、topic 有畫面）。
+  注意：指令換行沒加 `\` 時，前半行的 SCENE/ROBOT 等不會傳進腳本 → 開成預設 stair_usd 場景。
 
 ## 活躍問題
 | 問題 | 狀態 |
