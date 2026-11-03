@@ -1585,6 +1585,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         _fear_stop_state.update(latched=False, clear=0, scan=None)
         on_stairs = False  # set every replan; read every step by the hybrid wall-steer gate
         _chase_follow = {"pos": None, "dir": None}  # chase view: smoothed walking direction
+        _turn_latch = {"dir": 0}  # which way it is turning while the target is behind it (see the wz command)
 
         obs_history = deque([np.zeros(45, dtype=np.float32) for _ in range(OBS_HISTORY_LEN)], maxlen=OBS_HISTORY_LEN)
         last_actions = np.zeros(12, dtype=np.float32)
@@ -3036,6 +3037,15 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     _viplanner_target_wz = 0.0
                 else:
                     _viplanner_target_wz = max(-MAX_YAW_RATE, min(MAX_YAW_RATE, YAW_GAIN * heading_error))
+                # turn-direction hysteresis (user 2026-11-03: "一直擺頭" in the landing U-turn and on 2F): with
+                # the target behind it, heading_error flips between ~+170 and ~-170 deg, and so did the turn
+                # direction. Past 140 deg keep turning the way it started until it is back under 140.
+                if abs(heading_error) > math.radians(140):
+                    if _turn_latch["dir"] == 0:
+                        _turn_latch["dir"] = 1 if heading_error > 0 else -1
+                    _viplanner_target_wz = _turn_latch["dir"] * MAX_YAW_RATE
+                else:
+                    _turn_latch["dir"] = 0
                 _viplanner_target_vx = MAX_SPEED if abs(heading_error) < 1.0 else MAX_SPEED * 0.3
 
                 # fear-based slowdown: the higher ViPlanner's fear (obstacle) signal, the slower we
