@@ -1583,6 +1583,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         _leg_odom_prev_t = _leg_odom_prev_vz = _leg_odom_prev_z = None  # for the IMU acceleration
         _legodom_dump = {} if _legodom_dump_path else None
         _fear_stop_state.update(latched=False, clear=0, scan=None)
+        on_stairs = False  # set every replan; read every step by the hybrid wall-steer gate
 
         obs_history = deque([np.zeros(45, dtype=np.float32) for _ in range(OBS_HISTORY_LEN)], maxlen=OBS_HISTORY_LEN)
         last_actions = np.zeros(12, dtype=np.float32)
@@ -3141,12 +3142,19 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                 print(f"[viplanner] DIAG wall match step={step} pos=({base_pos[0]:.2f},{base_pos[1]:.2f},{base_pos[2]:.2f}) "
                       f"wall_box={tuple(round(v,3) for v in _wall_box)} wall_dist={wall_dist:.2f} "
                       f"is_guardrail={_is_guardrail} is_edge_strip={_is_edge_strip} effective_wall_dist={effective_wall_dist:.2f}")
+            # GUIDANCE=hybrid off the stairs (user request 2026-11-03: "一直擺頭"): no steering override from
+            # the wall margin -- next to the walkway people, Stair A's side and the landing it reversed
+            # ViPlanner's turn every step (ViPlanner wz -0.90 -> final +0.90, ~400 flips a run). ViPlanner
+            # sees those obstacles itself; the virtual edge strips along the flights still steer.
+            _wall_steer = not (GUIDANCE == "hybrid" and not on_stairs and not _is_edge_strip)
             if wall_dist < effective_wall_dist:
                 escape_heading_error = math.atan2(push_body[1], push_body[0])
                 escape_wz = max(-MAX_YAW_RATE, min(MAX_YAW_RATE, YAW_GAIN * escape_heading_error))
                 severity = 1.0 - max(wall_dist, 0.0) / effective_wall_dist  # 0 at the margin, 1 at the wall
                 blended_wz = target_wz * (1.0 - severity) + escape_wz * severity
-                if severity > 0.7 and abs(blended_wz) < 0.15 and abs(escape_wz) > 0.15:
+                if not _wall_steer:
+                    pass
+                elif severity > 0.7 and abs(blended_wz) < 0.15 and abs(escape_wz) > 0.15:
                     target_wz = escape_wz
                 else:
                     target_wz = blended_wz
