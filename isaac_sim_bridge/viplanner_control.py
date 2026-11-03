@@ -821,6 +821,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # segmentation of its own frame (matched by header stamp), like the blocking HTTP call.
     _M2F_ROS = _os_check.environ.get("VIPLANNER_M2F") == "ros"
     _FEAR_STOP = float(_os_check.environ.get("VIPLANNER_FEAR_STOP") or 0.0)
+    _POLICY_DEPTH_WALL = _M2F_ROS and _os_check.environ.get("VIPLANNER_POLICY_DEPTH_WALL") == "1"
     _USE_M2F = _os_check.environ.get("VIPLANNER_M2F") == "1" or _M2F_ROS
     _m2f_url = _os_check.environ.get("VIPLANNER_M2F_URL") or "http://127.0.0.1:8765/seg"
     _m2f_stat = {"ok": 0, "fail": 0, "ms": 0.0}
@@ -869,9 +870,10 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             # the raw one goes out before the filter's) -- gates FEAR_STOP
             _r = _m2f_ros.get("raw")
             _m2f_ros["denied_frac"] = 0.0
+            _m2f_ros["denied_mask"] = None
             if _r is not None and (_r.header.stamp.sec, _r.header.stamp.nanosec) == _stamp:
-                _m2f_ros["denied_frac"] = float(
-                    (np.frombuffer(_r.data, dtype=np.uint8).reshape(_h, _r.step)[:, :_w] != _ids).mean())
+                _m2f_ros["denied_mask"] = np.frombuffer(_r.data, dtype=np.uint8).reshape(_h, _r.step)[:, :_w] != _ids
+                _m2f_ros["denied_frac"] = float(_m2f_ros["denied_mask"].mean())
             _m2f_stat["ok"] += 1
             _m2f_stat["ms"] += (_time.time() - _t0) * 1000.0
             if _m2f_stat["ok"] % 200 == 0:
@@ -2055,7 +2057,31 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                         except Exception as e:
                             print("[viplanner] WARNING: semantic image publish failed:", repr(e))
 
-                    depth_t = torch.from_numpy(depth_np).float().unsqueeze(0).unsqueeze(0).to(device)
+                    _vip_depth = depth_np
+                    # VIPLANNER_POLICY_DEPTH_WALL=1 (POLICY_WALL=1, user request 2026-11-03, a quick check of the
+                    # traversability policy until ViPlanner is retrained on flat forbidden ground): in ViPlanner's
+                    # input only, each image column with policy-denied pixels gets a camera-facing wall at its
+                    # nearest denied depth, from that pixel up to the top of the image (nothing closer is
+                    # overwritten), labelled wall. Flat ground merely relabelled as wall barely raised its fear
+                    # (0.39); a wall over the denied pixels alone was only as tall as the grass looks from a
+                    # grazing angle (~10-20 cm, a kerb it stepped over).
+                    _dm = _m2f_ros.get("denied_mask") if _POLICY_DEPTH_WALL and _RATES is None else None
+                    if _dm is not None and _dm.shape == depth_np.shape and _dm.any():
+                        _dd = np.where(_dm & np.isfinite(depth_np) & (depth_np > 0), depth_np, np.inf)
+                        _col_near = _dd.min(axis=0)
+                        _row_near = _dd.argmin(axis=0)
+                        _rows = np.arange(depth_np.shape[0])[:, None]
+                        _wall = (np.isfinite(_col_near)[None, :] & (_rows <= _row_near[None, :])
+                                 & ~(np.isfinite(depth_np) & (depth_np > 0) & (depth_np < _col_near[None, :])))
+                        _vip_depth = np.where(_wall, _col_near[None, :], depth_np).astype(np.float32)
+                        sem = sem.copy()
+                        sem[_wall] = (102, 0, 204)  # ViPlanner "wall"
+                        if step % 50 < REPLAN_EVERY_N_STEPS:
+                            print(f"[viplanner] POLICY_WALL: {100 * _dm.mean():.0f}% denied -> wall over {100 * _wall.mean():.0f}% "
+                                  f"of the image (nearest {np.nanmin(np.where(np.isfinite(_col_near), _col_near, np.nan)):.2f} m) at step {step}")
+                    elif _POLICY_DEPTH_WALL and _dm is not None and _dm.shape != depth_np.shape and step % 400 == 0:
+                        print(f"[viplanner] WARNING: POLICY_WALL mask {_dm.shape} != depth {depth_np.shape}, not applied")
+                    depth_t = torch.from_numpy(_vip_depth).float().unsqueeze(0).unsqueeze(0).to(device)
                     sem_t = torch.from_numpy(sem.copy()).float().permute(2, 0, 1).unsqueeze(0).to(device)
                     cam_pos_t = torch.tensor([cam_world_pos if _RATES is None else _lat_depth_pos],
                                              dtype=torch.float, device=device)

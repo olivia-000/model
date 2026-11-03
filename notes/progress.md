@@ -171,6 +171,10 @@
   **主要問題：Mask2Former 多數時候把鋪草的樓梯判成 `stairs`**（形狀優先），只有部分幀判 terrain → 政策時有時無。
 - `GUIDANCE=full`（其餘同上）：這趟草地偵測穩定（約 30 幀 T），但 fear 最高只到 0.39（第 9 階），沒觸發 FEAR_STOP，狗走上草地。
   → 平的地面標成 wall，ViPlanner（只在有高度的牆上學過 wall）不夠怕；要「不能走」需重訓或在輸入端讓它看起來有高度。
+- 方案 2 輸入端假牆 `VIPLANNER_POLICY_DEPTH_WALL=1`（`POLICY_WALL=1`，需 M2F=ros）：被禁止像素所在的每一欄，從最近禁止像素往上整欄
+  改成同深度的牆、語意標 wall（只改送進 ViPlanner 的輸入）。第一版只改禁止像素本身 → 牆只有 10–20 cm 高。
+  整欄版 GUIDANCE=full：step 353–401 牆蓋滿 100% 畫面、距 0.45–0.56 m，**fear 仍只有 0.06–0.27**，狗走上草地。
+  → 這個模型（`stairs_finetune_v3`）的 fear 對正前方的牆幾乎沒反應，FEAR_STOP 靠 fear 判斷行不通；通行表→改標→送進 ViPlanner 這段已確認正常。
 
 ## 活躍問題
 | 問題 | 狀態 |
