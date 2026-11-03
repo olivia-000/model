@@ -1,0 +1,7 @@
+# Traversability policy for semantic_traversability_filter.py (initial policy at start-up).
+# Class names are viplanner_core/viplanner/config/viplanner_sem_meta.py names.
+#   deny:  pixels of these classes become "static" (black, an obstacle to ViPlanner)
+#   allow: optional; if given, every ground class NOT listed here also becomes "static"
+# At run time /traversability/policy (std_msgs/String, JSON with the same keys) replaces it, e.g.
+#   ros2 topic pub -t 3 /traversability/policy std_msgs/String "{data: '{\"deny\": [\"stairs\"]}'}"
+deny: []

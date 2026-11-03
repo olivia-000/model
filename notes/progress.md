@@ -138,6 +138,17 @@
   `~/isaac-sim-docker/run_stair_usd.sh` 還原（WVN 版留在 `run_stair_usd.sh.wvn`）。
 - WVN 全部程式留在 git 分支 `wvn-trial`（`45d03bc`）；錄製資料 `training_data/wvn/` 未動。
 
+### 2026-11-03 — 通行政策表：Mask2Former ↔ ViPlanner 改走 ROS2 topic（`M2F=ros`）
+- 新增（`training_data/tools/`）：`m2f_worker.py`（mask2former_env，本機 TCP 8766，回傳 ViPlanner 類別 ID）、
+  `m2f_ros_bridge.py`（系統 python3 + foxy：`/camera/rgb` → `/segmentation/raw` mono8）、
+  `semantic_traversability_filter.py`（`/segmentation/raw` + `/traversability/policy` JSON → `/segmentation/filtered`，禁止類別改成 static 黑色）、
+  `policy.yaml`（起始政策 `deny`/`allow`）、`run_seg_pipeline.sh`（一次啟動三支）。
+- `viplanner_control.py`：`VIPLANNER_M2F=ros` 時每次 replan 發 `/camera/rgb`、等同 stamp 的 `/segmentation/filtered`（5 s 逾時→真值語意），
+  另發 `/camera/depth`（32FC1）、`/viplanner/waypoints`（nav_msgs/Path，world）。`M2F=1`（HTTP）保留不動；額外樓梯相機在 ros 模式不跑 M2F。
+- 驗證：主機端換政策即時生效；模擬 leo/stair_usd 3000 步，960×600 全解析度 humble↔foxy 正常，200 幀平均來回 47 ms、0 失敗。
+- 用法：主機 `training_data/tools/run_seg_pipeline.sh [policy.yaml]` → `M2F=ros ./run_stair_usd.sh`；
+  換政策 `ros2 topic pub -t 3 /traversability/policy std_msgs/String "{data: '{\"deny\": [\"stairs\"]}'}"`。
+
 ## 活躍問題
 | 問題 | 狀態 |
 |---|---|

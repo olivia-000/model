@@ -809,14 +809,77 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # VIPLANNER_M2F=1 (M2F=1 in run_stair_usd.sh): `sem` comes from Mask2Former on the camera's colour
     # image, via training_data/tools/m2f_server.py running on the host. Like GEO_V2 it replaces
     # ViPlanner's input (+ saved data + /go2/semantic_view) only; guidance / safety still read aabbs.
-    _USE_M2F = _os_check.environ.get("VIPLANNER_M2F") == "1"
+    # VIPLANNER_M2F=ros (M2F=ros, user request 2026-11-03): the same, but over ROS2 topics instead of
+    # HTTP -- this loop publishes /camera/rgb (+ /camera/depth, /viplanner/waypoints), the host runs
+    # m2f_worker.py + m2f_ros_bridge.py (-> /segmentation/raw) and semantic_traversability_filter.py
+    # (traversability policy -> /segmentation/filtered), and the class-ID map coming back on
+    # /segmentation/filtered is turned into ViPlanner colours here. Each replan tick waits for the
+    # segmentation of its own frame (matched by header stamp), like the blocking HTTP call.
+    _M2F_ROS = _os_check.environ.get("VIPLANNER_M2F") == "ros"
+    _USE_M2F = _os_check.environ.get("VIPLANNER_M2F") == "1" or _M2F_ROS
     _m2f_url = _os_check.environ.get("VIPLANNER_M2F_URL") or "http://127.0.0.1:8765/seg"
     _m2f_stat = {"ok": 0, "fail": 0, "ms": 0.0}
+    _m2f_ros = {}  # node, publishers, latest filtered message (set up with the rviz publishers below)
+    if _M2F_ROS:
+        from viplanner.config.viplanner_sem_meta import VIPLANNER_SEM_META as _VIP_META
+        _m2f_ros["id_color"] = np.zeros((256, 3), dtype=np.uint8)  # unknown IDs -> black ("static")
+        for _i, _d in enumerate(_VIP_META):
+            _m2f_ros["id_color"][_i] = _d["color"]
+
+    def _m2f_segment_ros(fallback):
+        """Publish the camera frame on /camera/rgb and wait for its /segmentation/filtered (ViPlanner
+        class IDs) -> ViPlanner colour image; `fallback` if it does not come back in time."""
+        import array as _array
+        import time as _time
+        import rclpy as _rclpy
+        from sensor_msgs.msg import Image as _Image
+        try:
+            if "node" not in _m2f_ros:
+                raise RuntimeError("ROS2 node not set up")
+            _rgba = camera.get_rgba()
+            if _rgba is None or getattr(_rgba, "ndim", 0) != 3:
+                raise RuntimeError("no rgb frame yet")
+            _rgb = np.ascontiguousarray(np.asarray(_rgba)[..., :3].astype(np.uint8))
+            _h, _w = _rgb.shape[:2]
+            _node = _m2f_ros["node"]
+            _msg = _Image()
+            _msg.header.stamp = _node.get_clock().now().to_msg()
+            _msg.header.frame_id = "go2_camera"
+            _msg.height, _msg.width, _msg.encoding, _msg.is_bigendian, _msg.step = _h, _w, "rgb8", 0, _w * 3
+            _msg.data = _array.array("B", _rgb.tobytes())
+            _stamp = (_msg.header.stamp.sec, _msg.header.stamp.nanosec)
+            _t0 = _time.time()
+            _m2f_ros["rgb_pub"].publish(_msg)
+            while _time.time() - _t0 < 5.0:
+                _rclpy.spin_once(_node, timeout_sec=0.01)
+                _f = _m2f_ros.get("filtered")
+                if _f is not None and (_f.header.stamp.sec, _f.header.stamp.nanosec) == _stamp:
+                    break
+            else:
+                raise TimeoutError("no /segmentation/filtered for this frame within 5 s")
+            if (_f.height, _f.width, _f.encoding) != (_h, _w, "mono8"):
+                raise RuntimeError(f"unexpected segmentation {_f.width}x{_f.height} {_f.encoding}")
+            _ids = np.frombuffer(_f.data, dtype=np.uint8).reshape(_h, _f.step)[:, :_w]
+            _m2f_stat["ok"] += 1
+            _m2f_stat["ms"] += (_time.time() - _t0) * 1000.0
+            if _m2f_stat["ok"] % 200 == 0:
+                print(f"[viplanner] m2f (ros): {_m2f_stat['ok']} frames, mean {_m2f_stat['ms'] / _m2f_stat['ok']:.0f} ms "
+                      f"round trip, {_m2f_stat['fail']} failed")
+            return _m2f_ros["id_color"][_ids]
+        except Exception as e:
+            _m2f_stat["fail"] += 1
+            if _m2f_stat["fail"] <= 3 or _m2f_stat["fail"] % 200 == 0:
+                print(f"[viplanner] WARNING: m2f (ros) failed ({_m2f_stat['fail']}x), using ground-truth "
+                      f"semantics for this frame:", repr(e))
+            return fallback
 
     def _m2f_segment(fallback, cam=None):
         """Mask2Former semantic colour image for the current camera frame; `fallback` if unavailable."""
         import time as _time
         import urllib.request as _url
+        if _M2F_ROS:
+            # the ROS2 pipeline serves the main camera only (extra stair cameras: no Mask2Former)
+            return _m2f_segment_ros(fallback) if cam is None else fallback
         try:
             _rgba = (cam or camera).get_rgba()
             if _rgba is None or getattr(_rgba, "ndim", 0) != 3:
@@ -840,7 +903,9 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                       f"semantics for this frame:", repr(e))
             return fallback
 
-    if _USE_M2F:
+    if _M2F_ROS:
+        print("[viplanner] semantics from Mask2Former over ROS2: /camera/rgb -> /segmentation/filtered")
+    elif _USE_M2F:
         print("[viplanner] semantics from Mask2Former server:", _m2f_url)
     _leg_odom = None
     if LEG_URDF:
@@ -1368,6 +1433,16 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         depth_pub = pc_node.create_publisher(Image, "/go2/depth_view", 1)
         route_pub = pc_node.create_publisher(_RouteMarkerMsg, "/go2/route", 200)
         print("[viplanner] publishing for rviz2: /go2/points, /go2/semantic_view, /go2/depth_view, /go2/route")
+        if _M2F_ROS:
+            from nav_msgs.msg import Path as _PathMsg
+            _m2f_ros["node"] = pc_node
+            _m2f_ros["rgb_pub"] = pc_node.create_publisher(Image, "/camera/rgb", 1)
+            _m2f_ros["depth_pub"] = pc_node.create_publisher(Image, "/camera/depth", 1)
+            _m2f_ros["path_pub"] = pc_node.create_publisher(_PathMsg, "/viplanner/waypoints", 1)
+            pc_node.create_subscription(Image, "/segmentation/filtered",
+                                        lambda m: _m2f_ros.__setitem__("filtered", m), 1)
+            print("[viplanner] M2F=ros: publishing /camera/rgb, /camera/depth, /viplanner/waypoints; "
+                  "subscribed to /segmentation/filtered")
     except Exception as e:
         print("[viplanner] WARNING: could not set up ROS2 point cloud publisher:", repr(e))
 
@@ -2708,6 +2783,30 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     # draw the planned trajectory live in the viewport
                     traj_world = vip.path_transformer(traj_cam, cam_pos_t, cam_quat_t)
                     pts = traj_world[0].detach().cpu().numpy()
+
+                    if "path_pub" in _m2f_ros:
+                        try:
+                            import array as _array
+                            from geometry_msgs.msg import PoseStamped as _PoseStamped
+                            from sensor_msgs.msg import Image as _Image
+                            _stamp = pc_node.get_clock().now().to_msg()
+                            _dm = _Image()
+                            _dm.header.stamp, _dm.header.frame_id = _stamp, "go2_camera"
+                            _dm.height, _dm.width = depth_np.shape
+                            _dm.encoding, _dm.is_bigendian, _dm.step = "32FC1", 0, depth_np.shape[1] * 4
+                            _dm.data = _array.array("B", np.ascontiguousarray(depth_np, dtype=np.float32).tobytes())
+                            _m2f_ros["depth_pub"].publish(_dm)
+                            _pm = _PathMsg()
+                            _pm.header.stamp, _pm.header.frame_id = _stamp, "world"
+                            for _p in pts:
+                                _ps = _PoseStamped()
+                                _ps.header = _pm.header
+                                _ps.pose.position.x, _ps.pose.position.y, _ps.pose.position.z = map(float, _p[:3])
+                                _ps.pose.orientation.w = 1.0
+                                _pm.poses.append(_ps)
+                            _m2f_ros["path_pub"].publish(_pm)
+                        except Exception as e:
+                            print("[viplanner] WARNING: /camera/depth or /viplanner/waypoints publish failed:", repr(e))
 
                     if depth_pub is not None:
                         try:

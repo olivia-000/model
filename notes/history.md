@@ -642,3 +642,13 @@ PLAY 事件因此不再切換。為什麼只有 growin + 方塊場景會中，�
 - 起因：WVN 精簡版在 U 型無紋理場景失效，且外觀式方法本質上看不出落差（見上段）。用戶要求回到沒有 WVN 的版本。
 - 做法：建分支 `wvn-trial` 保留 WVN 全部程式（f2a5a3d / 58eee37 / 45d03bc），master 上把 `viplanner_control.py` 還原成 `v2026-10-28`、刪 `wvn_offline.py`；
   notes 保留 WVN 的紀錄。`run_stair_usd.sh`（repo 外）還原，WVN 版另存 `run_stair_usd.sh.wvn`。`NO_EDGE_GUARD` 開關也一併退掉（要防摔測試可從 wvn-trial 撿回）。
+
+## 2026-11-03 — 通行政策表 + Mask2Former 改走 ROS2（用戶設計）
+- 用戶要求 Mask2Former 與 ViPlanner 之間完全用 ROS2 topic、中間加動態通行政策表（不能走的類別塗黑 = ViPlanner 的 "static"，OBSTACLE_LOSS）。
+- 傳類別 ID（mono8，VIPLANNER_SEM_META 索引）而非彩色圖（用戶指定）；ViPlanner 端再轉顏色。
+- 環境限制：主機只有 ROS2 foxy（Python 3.8），RTX 5090 的 torch≥2.7 不支援 3.8，mask2former_env（3.10）載不了 foxy rclpy
+  → 用戶選「保留 mask2former_env + 獨立 ROS2 橋接程序」：模型在 m2f_worker.py，foxy 的 m2f_ros_bridge.py 用本機 TCP 跟它要結果。
+- `/viplanner/waypoints` 用 nav_msgs/Path 不做自訂訊息（容器內不方便 colcon build）。模擬裡 ViPlanner/控制器仍在同一程序，
+  深度直接用、`/camera/depth` 只是發布；每次 replan 用 header stamp 同步等語意圖（跟原本 HTTP 一樣阻塞，結果可重現）。
+- 政策 subscriber 用 volatile QoS（transient_local 會跟 volatile 的 publisher 不相容）；`ros2 topic pub --once` 可能在 discovery 前就送出而遺失，用 `-t 3`。
+- 先前擔心的 CycloneDDS 65500B 訊息上限：實測 960×600 rgb8（1.7 MB）在 foxy↔humble 間正常傳輸。
