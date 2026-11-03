@@ -862,7 +862,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
 
     _FEAR_STOP = float(_os_check.environ.get("VIPLANNER_FEAR_STOP") or 0.0)
     FEAR_STOP_CLEAR_TICKS = 10  # replans (~1.6 s) in a row without a stop reason before FEAR_STOP lets go
-    _fear_stop_state = {"latched": False, "clear": 0}
+    _fear_stop_state = {"latched": False, "clear": 0, "scan": None}
     _POLICY_DEPTH_WALL = _M2F_ROS and _os_check.environ.get("VIPLANNER_POLICY_DEPTH_WALL") == "1"
     # VIPLANNER_M2F_ASYNC=1 (M2F_ASYNC=1, user request 2026-11-03: no hitch at every replan): publish the
     # frame and use the newest segmentation that has come back (normally the previous replan's frame,
@@ -1582,7 +1582,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         _leg_odom_targets = DEFAULT_ANGLES.copy()  # joint targets the drive is tracking (for torque)
         _leg_odom_prev_t = _leg_odom_prev_vz = _leg_odom_prev_z = None  # for the IMU acceleration
         _legodom_dump = {} if _legodom_dump_path else None
-        _fear_stop_state.update(latched=False, clear=0)
+        _fear_stop_state.update(latched=False, clear=0, scan=None)
 
         obs_history = deque([np.zeros(45, dtype=np.float32) for _ in range(OBS_HISTORY_LEN)], maxlen=OBS_HISTORY_LEN)
         last_actions = np.zeros(12, dtype=np.float32)
@@ -3295,22 +3295,37 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     _fear_stop_state["latched"] = True
                 elif _fear_stop_state["latched"] and _fear_stop_state["clear"] >= FEAR_STOP_CLEAR_TICKS:
                     _fear_stop_state["latched"] = False
+                    _fear_stop_state["scan"] = None
                     print(f"[viplanner] FEAR_STOP released after {FEAR_STOP_CLEAR_TICKS} clear replans at step {step}")
                 if _fear_stop_state["latched"]:
-                    # no forward motion, but it may turn in place toward the planning goal (user request
-                    # 2026-11-03): stopped on Stair A with its body turned south, the camera only saw the
-                    # 1F grass below the flight and, unable to turn back, it stayed locked at the edge.
-                    # Facing the goal (within ~17 deg) it just stands -- the forbidden area is ahead.
+                    # no forward motion, but it may turn in place (user requests 2026-11-03):
+                    # - toward the planning goal when turned away from it (stopped on Stair A facing south, it
+                    #   only saw the 1F grass below the flight and stayed locked at the edge)
+                    # - once facing it with the forbidden area straight ahead: scan left, and right after
+                    #   150 deg without a clear view (it froze at the first walkway corner, the stairs sub-goal
+                    #   straight across the grass, fear 0.55 for good). Scanning, once started, continues
+                    #   until FEAR_STOP releases.
                     target_vx = 0.0
                     _to_goal = quat_rotate_inverse_wxyz(base_quat, np.array(
                         [planning_goal[0] - base_pos[0], planning_goal[1] - base_pos[1], 0.0], dtype=np.float32))
                     _goal_err = math.atan2(_to_goal[1], _to_goal[0])
-                    target_wz = (max(-MAX_YAW_RATE, min(MAX_YAW_RATE, YAW_GAIN * _goal_err))
-                                 if abs(_goal_err) > 0.3 else 0.0)
+                    _fwd = quat_rotate_wxyz(base_quat, np.array([1.0, 0.0, 0.0], dtype=np.float32))
+                    _yaw = math.atan2(_fwd[1], _fwd[0])
+                    _scan = _fear_stop_state.get("scan")
+                    if _scan is None and abs(_goal_err) <= 0.3:
+                        _scan = _fear_stop_state["scan"] = {"dir": 1.0, "start": _yaw}
+                    if _scan is not None:
+                        _turned = abs(math.atan2(math.sin(_yaw - _scan["start"]), math.cos(_yaw - _scan["start"])))
+                        if _turned > math.radians(150):
+                            _scan["dir"], _scan["start"] = -_scan["dir"], _yaw
+                        target_wz = 0.5 * _scan["dir"]
+                    else:
+                        target_wz = max(-MAX_YAW_RATE, min(MAX_YAW_RATE, YAW_GAIN * _goal_err))
                     if step % 100 == 0:
                         print(f"[viplanner] FEAR_STOP: fear {fear_val:.2f} (limit {_FEAR_STOP:.2f}), policy-denied "
                               f"{100 * _m2f_ros.get('denied_frac', 0.0):.0f}% of the frame, "
                               f"{_fear_stop_state['clear']} clear replans, goal {math.degrees(_goal_err):+.0f} deg, "
+                              f"{'scanning ' + ('left' if _scan['dir'] > 0 else 'right') if _scan else 'turning to the goal'}, "
                               f"no forward motion at step {step}")
 
             SMOOTH_RATE = 0.15
