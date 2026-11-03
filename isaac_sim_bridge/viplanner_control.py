@@ -1885,19 +1885,17 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             # the chase camera (a plain USD pose, no command stack) moves + publishes every 2nd step: at the
             # ~20 steps/s the sim really runs, every 8th step gave rviz only ~2.5 frames/s (2026-11-03)
             if (not _free_camera and step % 4 == 1) or (_chase_cam is not None and step % 2 == 1):
-                # the view follows where the dog has been GOING, not where it points (user 2026-11-03: no
-                # left-right swing with its head): heading of the smoothed walking direction, updated only
-                # once it has moved, so turning on the spot doesn't swing the camera either
+                # the view stays behind the dog but doesn't swing with its head (user 2026-11-03): heading =
+                # the body's yaw through a slow low-pass (~4 s), so quick side-to-side sway is filtered out
+                # and a real turn swings the camera round behind it over a few seconds. (A walking-direction
+                # version started from the spawn heading and sat in FRONT of the dog after it turned round.)
                 _cf = _chase_follow
-                if _cf["pos"] is None:
-                    _cf["pos"] = base_pos[:2].copy()
-                    _cf["dir"] = quat_rotate_wxyz(base_quat, np.array([1.0, 0.0, 0.0], dtype=np.float32))[:2]
-                _moved = base_pos[:2] - _cf["pos"]
-                if np.linalg.norm(_moved) > 0.3:
-                    _cf["dir"] = 0.85 * _cf["dir"] + 0.15 * _moved / np.linalg.norm(_moved)
-                    _cf["dir"] = _cf["dir"] / max(np.linalg.norm(_cf["dir"]), 1e-6)
-                    _cf["pos"] = base_pos[:2].copy()
-                forward_dir = np.array([_cf["dir"][0], _cf["dir"][1], 0.0], dtype=np.float32)
+                _bf = quat_rotate_wxyz(base_quat, np.array([1.0, 0.0, 0.0], dtype=np.float32))
+                _byaw = math.atan2(_bf[1], _bf[0])
+                if _cf["dir"] is None:
+                    _cf["dir"] = _byaw
+                _cf["dir"] += 0.06 * math.atan2(math.sin(_byaw - _cf["dir"]), math.cos(_byaw - _cf["dir"]))
+                forward_dir = np.array([math.cos(_cf["dir"]), math.sin(_cf["dir"]), 0.0], dtype=np.float32)
                 # position low-passed too (user: "左右晃的時候不要跟著它晃，跟著它前進就好"): the body's
                 # side-to-side sway averages out, forward progress (and stairs height) still comes through
                 if _cf.get("cam_pos") is None:
