@@ -2906,8 +2906,11 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     # cost, which is exactly the "frozen position + climbing CPU" failure mode this
                     # is guarding against.
                     if math.isfinite(new_heading_error) and math.isfinite(fear_val):
-                        _heading_cos += (math.cos(new_heading_error) - _heading_cos) * HEADING_SMOOTH_RATE
-                        _heading_sin += (math.sin(new_heading_error) - _heading_sin) * HEADING_SMOOTH_RATE
+                        # hybrid off the stairs: heavier smoothing of ViPlanner's heading -- on the walkway it
+                        # jumped between ~0 and ~100 deg replan to replan and the head swung (2026-11-03)
+                        _hs = 0.15 if GUIDANCE == "hybrid" and not on_stairs else HEADING_SMOOTH_RATE
+                        _heading_cos += (math.cos(new_heading_error) - _heading_cos) * _hs
+                        _heading_sin += (math.sin(new_heading_error) - _heading_sin) * _hs
                         heading_error = math.atan2(_heading_sin, _heading_cos)
                     else:
                         print(f"[viplanner] WARNING: non-finite planner output at step {step} "
@@ -3172,7 +3175,10 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             # the wall margin -- next to the walkway people, Stair A's side and the landing it reversed
             # ViPlanner's turn every step (ViPlanner wz -0.90 -> final +0.90, ~400 flips a run). ViPlanner
             # sees those obstacles itself; the virtual edge strips along the flights still steer.
-            _wall_steer = not (GUIDANCE == "hybrid" and not on_stairs and not _is_edge_strip)
+            # small boxes (people, < 1 m both ways) still steer: without it the dog brushed past a walkway person
+            # at 0.55 m (user 2026-11-03: "一開始的人反而沒有避開")
+            _small_obstacle = _wall_box is not None and (_wall_box[1] - _wall_box[0]) < 1.0 and (_wall_box[3] - _wall_box[2]) < 1.0
+            _wall_steer = not (GUIDANCE == "hybrid" and not on_stairs and not _is_edge_strip and not _small_obstacle)
             if wall_dist < effective_wall_dist:
                 escape_heading_error = math.atan2(push_body[1], push_body[0])
                 escape_wz = max(-MAX_YAW_RATE, min(MAX_YAW_RATE, YAW_GAIN * escape_heading_error))
