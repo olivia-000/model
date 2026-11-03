@@ -821,6 +821,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # segmentation of its own frame (matched by header stamp), like the blocking HTTP call.
     _M2F_ROS = _os_check.environ.get("VIPLANNER_M2F") == "ros"
     _FEAR_STOP = float(_os_check.environ.get("VIPLANNER_FEAR_STOP") or 0.0)
+    FEAR_STOP_CLEAR_TICKS = 10  # replans (~1.6 s) in a row without a stop reason before FEAR_STOP lets go
+    _fear_stop_state = {"latched": False, "clear": 0}
     _POLICY_DEPTH_WALL = _M2F_ROS and _os_check.environ.get("VIPLANNER_POLICY_DEPTH_WALL") == "1"
     _USE_M2F = _os_check.environ.get("VIPLANNER_M2F") == "1" or _M2F_ROS
     _m2f_url = _os_check.environ.get("VIPLANNER_M2F_URL") or "http://127.0.0.1:8765/seg"
@@ -1526,6 +1528,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         _leg_odom_targets = DEFAULT_ANGLES.copy()  # joint targets the drive is tracking (for torque)
         _leg_odom_prev_t = _leg_odom_prev_vz = _leg_odom_prev_z = None  # for the IMU acceleration
         _legodom_dump = {} if _legodom_dump_path else None
+        _fear_stop_state.update(latched=False, clear=0)
 
         obs_history = deque([np.zeros(45, dtype=np.float32) for _ in range(OBS_HISTORY_LEN)], maxlen=OBS_HISTORY_LEN)
         last_actions = np.zeros(12, dtype=np.float32)
@@ -3197,12 +3200,25 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             # so it waits there for good (the deadlock MIN_VX_SCALE above was set to avoid). With M2F=ros
             # only when the policy relabelled >= 2% of the frame: at the foot of the stairs Mask2Former
             # took the close-up steps for wall (fear 0.87) and it froze there with no grass in view.
+            # Latched: once stopped it stays stopped until FEAR_STOP_CLEAR_TICKS replans in a row are
+            # clear -- Mask2Former missed the grass in ~1 frame in 5, and each miss let it walk a few steps
+            # until it had crept onto the grass (2026-11-03).
             _fear_stop_gate = _m2f_ros.get("denied_frac", 0.0) >= 0.02 if _M2F_ROS else True
-            if _FEAR_STOP > 0 and fear_val > _FEAR_STOP and _fear_stop_gate:
-                target_vx, target_wz = 0.0, 0.0
-                if step % 100 == 0:
-                    print(f"[viplanner] FEAR_STOP: fear {fear_val:.2f} > {_FEAR_STOP:.2f}, policy-denied "
-                          f"{100 * _m2f_ros.get('denied_frac', 0.0):.0f}% of the frame, standing still at step {step}")
+            if _FEAR_STOP > 0:
+                _fear_stop_hit = fear_val > _FEAR_STOP and _fear_stop_gate
+                if _do_plan:
+                    _fear_stop_state["clear"] = 0 if _fear_stop_hit else _fear_stop_state["clear"] + 1
+                if _fear_stop_hit:
+                    _fear_stop_state["latched"] = True
+                elif _fear_stop_state["latched"] and _fear_stop_state["clear"] >= FEAR_STOP_CLEAR_TICKS:
+                    _fear_stop_state["latched"] = False
+                    print(f"[viplanner] FEAR_STOP released after {FEAR_STOP_CLEAR_TICKS} clear replans at step {step}")
+                if _fear_stop_state["latched"]:
+                    target_vx, target_wz = 0.0, 0.0
+                    if step % 100 == 0:
+                        print(f"[viplanner] FEAR_STOP: fear {fear_val:.2f} (limit {_FEAR_STOP:.2f}), policy-denied "
+                              f"{100 * _m2f_ros.get('denied_frac', 0.0):.0f}% of the frame, "
+                              f"{_fear_stop_state['clear']} clear replans, standing still at step {step}")
 
             SMOOTH_RATE = 0.15
             vx += (target_vx - vx) * SMOOTH_RATE
