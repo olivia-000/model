@@ -3301,7 +3301,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     # no forward motion, but it may turn in place (user requests 2026-11-03):
                     # - toward the planning goal when turned away from it (stopped on Stair A facing south, it
                     #   only saw the 1F grass below the flight and stayed locked at the edge)
-                    # - once facing it with the forbidden area straight ahead: scan left, and right after
+                    # - once facing it with the forbidden area straight ahead: scan right, and left after
                     #   150 deg without a clear view (it froze at the first walkway corner, the stairs sub-goal
                     #   straight across the grass, fear 0.55 for good). Scanning, once started, continues
                     #   until FEAR_STOP releases.
@@ -3313,7 +3313,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     _yaw = math.atan2(_fwd[1], _fwd[0])
                     _scan = _fear_stop_state.get("scan")
                     if _scan is None and abs(_goal_err) <= 0.3:
-                        _scan = _fear_stop_state["scan"] = {"dir": 1.0, "start": _yaw}
+                        _scan = _fear_stop_state["scan"] = {"dir": -1.0, "start": _yaw}  # right first (user)
                     if _scan is not None:
                         _turned = abs(math.atan2(math.sin(_yaw - _scan["start"]), math.cos(_yaw - _scan["start"])))
                         if _turned > math.radians(150):
