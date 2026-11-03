@@ -183,7 +183,10 @@
   step 1400 停在第 9 階，離草地（y=2.43）約 17 cm。→ 通行表＋ViPlanner 判停已成立；剩下是步態零指令時在樓梯上站不穩（待查）。
 - ADE20K 版 Mask2Former（`facebook/mask2former-swin-large-ade-semantic`，對應表 `training_data/tools/ade_vip_map.py`）離線比較，
   同一趟 181 幀：接近草地那段（第 30–99 幀）認出草地 COCO 40/70、ADE 29/70（ADE 認出時面積較大，T 25 vs 20）；兩者聯集 47/70。
-  兩者都把遠處台階上的草判成 stairs。ADE 沒有明顯比較好，尚未接進 m2f_worker。ADE 推論約 27 ms/幀。
+  兩者都把遠處台階上的草判成 stairs。ADE 推論約 27 ms/幀。
+- `m2f_worker.py` 支援 ADE20K（模型名含 ade → 語意分割 + ade_vip_map）；`run_seg_pipeline.sh` 用 `M2F_MODEL=...` 指定。
+  ADE20K 實跑（off＋假牆＋鎖定）：step 400 在第 5–6 階停下；連續 10 幀沒認出草地 → step 529 放行一次，走到第 7 階 (y=1.78) 又停下；
+  之後到 step 1400 都鎖住，期間步態滑到 y=2.11（離草地 32 cm，COCO 那趟滑到 17 cm）。最後約 80 幀幾乎每幀都認出草地。
 
 ## 活躍問題
 | 問題 | 狀態 |
