@@ -1882,11 +1882,11 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             # set_world_pose, which is a plain USD op with no command-stack involvement).
             # the chase camera (a plain USD pose, no command stack) moves + publishes every 2nd step: at the
             # ~20 steps/s the sim really runs, every 8th step gave rviz only ~2.5 frames/s (2026-11-03)
-            if not _free_camera and (step % 4 == 1 or (_chase_cam is not None and step % 2 == 1)):
+            if (not _free_camera and step % 4 == 1) or (_chase_cam is not None and step % 2 == 1):
                 forward_dir = quat_rotate_wxyz(base_quat, np.array([1.0, 0.0, 0.0], dtype=np.float32))
                 chase_eye = base_pos - forward_dir * CHASE_DIST + np.array([0.0, 0.0, CHASE_HEIGHT], dtype=np.float32)
                 chase_target = base_pos + np.array([0.0, 0.0, 0.25], dtype=np.float32)
-                if not _HEADLESS and step % 4 == 1:  # no viewport to move without a window
+                if not _HEADLESS and not _free_camera and step % 4 == 1:  # FREE_CAMERA=1: the user drives the viewport
                     set_camera_view(chase_eye, chase_target)
                 if _chase_cam is not None:
                     _cd = chase_target - chase_eye
