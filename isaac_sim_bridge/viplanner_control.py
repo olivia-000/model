@@ -734,7 +734,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # /go2/chase_view. Watching only -- nothing reads it back.
     _chase_cam = None
     if _os_check.environ.get("VIPLANNER_CHASE_VIEW") == "1":
-        _chase_cam = Camera(prim_path="/World/ChaseCamera", name="chase_camera", resolution=(960, 540))
+        # 640x360 (was 960x540, 2.25x the pixels to render every frame -- lag, 2026-11-03)
+        _chase_cam = Camera(prim_path="/World/ChaseCamera", name="chase_camera", resolution=(640, 360))
         _chase_cam.initialize()
         _chase_cam.set_horizontal_aperture(horizontal_aperture)
         _chase_cam.set_focal_length(horizontal_aperture / (2 * math.tan(math.radians(70.0) / 2)))
@@ -836,6 +837,10 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     FEAR_STOP_CLEAR_TICKS = 10  # replans (~1.6 s) in a row without a stop reason before FEAR_STOP lets go
     _fear_stop_state = {"latched": False, "clear": 0}
     _POLICY_DEPTH_WALL = _M2F_ROS and _os_check.environ.get("VIPLANNER_POLICY_DEPTH_WALL") == "1"
+    # VIPLANNER_M2F_ASYNC=1 (M2F_ASYNC=1, user request 2026-11-03: no hitch at every replan): publish the
+    # frame and use the newest segmentation that has come back (normally the previous replan's frame,
+    # ~0.16 s old) instead of waiting ~90 ms for this frame's -- runs are then no longer repeatable.
+    _M2F_ASYNC = _M2F_ROS and _os_check.environ.get("VIPLANNER_M2F_ASYNC") == "1"
     _USE_M2F = _os_check.environ.get("VIPLANNER_M2F") == "1" or _M2F_ROS
     _m2f_url = _os_check.environ.get("VIPLANNER_M2F_URL") or "http://127.0.0.1:8765/seg"
     _m2f_stat = {"ok": 0, "fail": 0, "ms": 0.0}
@@ -870,22 +875,31 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             _stamp = (_msg.header.stamp.sec, _msg.header.stamp.nanosec)
             _t0 = _time.time()
             _m2f_ros["rgb_pub"].publish(_msg)
-            while _time.time() - _t0 < 5.0:
-                _rclpy.spin_once(_node, timeout_sec=0.01)
+            if _M2F_ASYNC:
+                for _ in range(50):  # take whatever has arrived, don't wait
+                    if not _rclpy.spin_once(_node, timeout_sec=0.0) and _m2f_ros.get("filtered") is not None:
+                        break
                 _f = _m2f_ros.get("filtered")
-                if _f is not None and (_f.header.stamp.sec, _f.header.stamp.nanosec) == _stamp:
-                    break
+                if _f is None:
+                    raise RuntimeError("no /segmentation/filtered yet")
+                _stamp = (_f.header.stamp.sec, _f.header.stamp.nanosec)
             else:
-                raise TimeoutError("no /segmentation/filtered for this frame within 5 s")
+                while _time.time() - _t0 < 5.0:
+                    _rclpy.spin_once(_node, timeout_sec=0.01)
+                    _f = _m2f_ros.get("filtered")
+                    if _f is not None and (_f.header.stamp.sec, _f.header.stamp.nanosec) == _stamp:
+                        break
+                else:
+                    raise TimeoutError("no /segmentation/filtered for this frame within 5 s")
             if (_f.height, _f.width, _f.encoding) != (_h, _w, "mono8"):
                 raise RuntimeError(f"unexpected segmentation {_f.width}x{_f.height} {_f.encoding}")
             _ids = np.frombuffer(_f.data, dtype=np.uint8).reshape(_h, _f.step)[:, :_w]
-            # share of the frame the traversability policy relabelled (raw vs filtered of this frame;
+            # share of the frame the traversability policy relabelled (raw vs filtered of the same frame;
             # the raw one goes out before the filter's) -- gates FEAR_STOP
-            _r = _m2f_ros.get("raw")
+            _r = _m2f_ros.get("raws", {}).get(_stamp)
             _m2f_ros["denied_frac"] = 0.0
             _m2f_ros["denied_mask"] = None
-            if _r is not None and (_r.header.stamp.sec, _r.header.stamp.nanosec) == _stamp:
+            if _r is not None:
                 _m2f_ros["denied_mask"] = np.frombuffer(_r.data, dtype=np.uint8).reshape(_h, _r.step)[:, :_w] != _ids
                 _m2f_ros["denied_frac"] = float(_m2f_ros["denied_mask"].mean())
             _m2f_stat["ok"] += 1
@@ -1473,8 +1487,12 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             _m2f_ros["path_pub"] = pc_node.create_publisher(_PathMsg, "/viplanner/waypoints", 1)
             pc_node.create_subscription(Image, "/segmentation/filtered",
                                         lambda m: _m2f_ros.__setitem__("filtered", m), 1)
-            pc_node.create_subscription(Image, "/segmentation/raw",
-                                        lambda m: _m2f_ros.__setitem__("raw", m), 1)
+            def _on_raw(m):  # keep the last few, keyed by stamp, to pair with their filtered message
+                _raws = _m2f_ros.setdefault("raws", {})
+                _raws[(m.header.stamp.sec, m.header.stamp.nanosec)] = m
+                while len(_raws) > 4:
+                    _raws.pop(next(iter(_raws)))
+            pc_node.create_subscription(Image, "/segmentation/raw", _on_raw, 4)
             print("[viplanner] M2F=ros: publishing /camera/rgb, /camera/depth, /viplanner/waypoints; "
                   "subscribed to /segmentation/filtered")
     except Exception as e:
@@ -1842,11 +1860,13 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             # cost over time (observed: CPU climbing continuously, base position frozen, on the
             # stairs scene once this was added -- not reproduced with the sensor camera's own
             # set_world_pose, which is a plain USD op with no command-stack involvement).
-            if not _free_camera and step % 4 == 1:
+            # the chase camera (a plain USD pose, no command stack) moves + publishes every 2nd step: at the
+            # ~20 steps/s the sim really runs, every 8th step gave rviz only ~2.5 frames/s (2026-11-03)
+            if not _free_camera and (step % 4 == 1 or (_chase_cam is not None and step % 2 == 1)):
                 forward_dir = quat_rotate_wxyz(base_quat, np.array([1.0, 0.0, 0.0], dtype=np.float32))
                 chase_eye = base_pos - forward_dir * CHASE_DIST + np.array([0.0, 0.0, CHASE_HEIGHT], dtype=np.float32)
                 chase_target = base_pos + np.array([0.0, 0.0, 0.25], dtype=np.float32)
-                if not _HEADLESS:  # no viewport to move without a window
+                if not _HEADLESS and step % 4 == 1:  # no viewport to move without a window
                     set_camera_view(chase_eye, chase_target)
                 if _chase_cam is not None:
                     _cd = chase_target - chase_eye
@@ -1854,12 +1874,19 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     _chase_cam.set_world_pose(chase_eye, quat_mul_wxyz(
                         np.array([math.cos(_cy / 2), 0.0, 0.0, math.sin(_cy / 2)], dtype=np.float32),
                         np.array([math.cos(_cp / 2), 0.0, math.sin(_cp / 2), 0.0], dtype=np.float32)), camera_axes="world")
-                    if _chase_pub is not None and step % 8 == 1:  # ~6 Hz at 50 Hz control
+                    if _chase_pub is not None:  # ~10 Hz at the ~20 steps/s it runs
                         try:
                             _crgba = _chase_cam.get_rgba()
                             if _crgba is not None and getattr(_crgba, "ndim", 0) == 3:
-                                _chase_pub.publish(make_image_msg(np.asarray(_crgba)[..., :3].astype(np.uint8),
-                                                                  frame_id="chase_camera"))
+                                import array as _array
+                                from sensor_msgs.msg import Image as _Image
+                                _crgb = np.ascontiguousarray(np.asarray(_crgba)[..., :3], dtype=np.uint8)
+                                _cm = _Image()
+                                _cm.header.frame_id = "chase_camera"
+                                _cm.height, _cm.width = _crgb.shape[:2]
+                                _cm.encoding, _cm.is_bigendian, _cm.step = "rgb8", 0, _crgb.shape[1] * 3
+                                _cm.data = _array.array("B", _crgb.tobytes())
+                                _chase_pub.publish(_cm)
                         except Exception as e:
                             print("[viplanner] WARNING: chase view publish failed:", repr(e))
 
@@ -2864,12 +2891,17 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                             from geometry_msgs.msg import PoseStamped as _PoseStamped
                             from sensor_msgs.msg import Image as _Image
                             _stamp = pc_node.get_clock().now().to_msg()
-                            _dm = _Image()
-                            _dm.header.stamp, _dm.header.frame_id = _stamp, "go2_camera"
-                            _dm.height, _dm.width = depth_np.shape
-                            _dm.encoding, _dm.is_bigendian, _dm.step = "32FC1", 0, depth_np.shape[1] * 4
-                            _dm.data = _array.array("B", np.ascontiguousarray(depth_np, dtype=np.float32).tobytes())
-                            _m2f_ros["depth_pub"].publish(_dm)
+                            # every other replan, 2x2-subsampled (1/8 of the bytes): the full-size float image
+                            # every replan went through rclpy's Python copy on the control thread (lag, 2026-11-03)
+                            _m2f_ros["depth_n"] = _m2f_ros.get("depth_n", 0) + 1
+                            if _m2f_ros["depth_n"] % 2 == 1:
+                                _dsub = np.ascontiguousarray(depth_np[::2, ::2], dtype=np.float32)
+                                _dm = _Image()
+                                _dm.header.stamp, _dm.header.frame_id = _stamp, "go2_camera"
+                                _dm.height, _dm.width = _dsub.shape
+                                _dm.encoding, _dm.is_bigendian, _dm.step = "32FC1", 0, _dsub.shape[1] * 4
+                                _dm.data = _array.array("B", _dsub.tobytes())
+                                _m2f_ros["depth_pub"].publish(_dm)
                             _pm = _PathMsg()
                             _pm.header.stamp, _pm.header.frame_id = _stamp, "world"
                             for _p in pts:
