@@ -247,7 +247,7 @@ CAMERA_LOCAL_QUAT_WXYZ = np.array([math.cos(_HALF_TILT), 0.0, math.sin(_HALF_TIL
 ROBOT = _os_check.environ.get("VIPLANNER_ROBOT") or "go2"
 # VIPLANNER_GUIDANCE (explicit user request, 2026-10-13): how much of the stairs guidance steers.
 # In Stair.usdc seeking_stairs is True for the whole run, so with "full" the heading never comes
-# from ViPlanner's own path and swapping models changes almost nothing -- these modes exist to
+# from ViPlanner's own path and swapping models changes almost nothing -- these modes exist t
 # evaluate the model itself.
 #   full          (default) unchanged: stairs sub-goal + heading straight at that sub-goal
 #   planner_steer ViPlanner is still GIVEN the stairs sub-goal, but the heading is its own path's
@@ -3198,12 +3198,12 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             # front of ground the traversability policy forbids): stand still while ViPlanner's fear is
             # above this -- it found no acceptable path. Opt-in: a standing robot's view doesn't change,
             # so it waits there for good (the deadlock MIN_VX_SCALE above was set to avoid). With M2F=ros
-            # only when the policy relabelled >= 2% of the frame: at the foot of the stairs Mask2Former
+            # only when the policy relabelled >= 10% of the frame (2% froze it at the U-scene spawn: facing the boundary wall, fear 0.99, 4% grass in view): at the foot of the stairs Mask2Former
             # took the close-up steps for wall (fear 0.87) and it froze there with no grass in view.
             # Latched: once stopped it stays stopped until FEAR_STOP_CLEAR_TICKS replans in a row are
             # clear -- Mask2Former missed the grass in ~1 frame in 5, and each miss let it walk a few steps
             # until it had crept onto the grass (2026-11-03).
-            _fear_stop_gate = _m2f_ros.get("denied_frac", 0.0) >= 0.02 if _M2F_ROS else True
+            _fear_stop_gate = _m2f_ros.get("denied_frac", 0.0) >= 0.10 if _M2F_ROS else True
             if _FEAR_STOP > 0:
                 _fear_stop_hit = fear_val > _FEAR_STOP and _fear_stop_gate
                 if _do_plan:
