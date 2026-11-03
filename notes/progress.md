@@ -181,6 +181,9 @@
 - 加鎖定（`FEAR_STOP_CLEAR_TICKS=10` 次 replan 都沒停止理由才放行）再跑 off：step 400 在第 5 階 (y=1.31) 停下，**到 step 1400 都沒放行**
   （中間 Mask2Former 漏判 3 幀也撐住）。但指令 vx=wz=0 時 growin 步態在樓梯上自己慢慢滑/挪：y 1.31→2.26、偏航轉了約 85°，
   step 1400 停在第 9 階，離草地（y=2.43）約 17 cm。→ 通行表＋ViPlanner 判停已成立；剩下是步態零指令時在樓梯上站不穩（待查）。
+- ADE20K 版 Mask2Former（`facebook/mask2former-swin-large-ade-semantic`，對應表 `training_data/tools/ade_vip_map.py`）離線比較，
+  同一趟 181 幀：接近草地那段（第 30–99 幀）認出草地 COCO 40/70、ADE 29/70（ADE 認出時面積較大，T 25 vs 20）；兩者聯集 47/70。
+  兩者都把遠處台階上的草判成 stairs。ADE 沒有明顯比較好，尚未接進 m2f_worker。ADE 推論約 27 ms/幀。
 
 ## 活躍問題
 | 問題 | 狀態 |
