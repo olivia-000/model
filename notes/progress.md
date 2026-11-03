@@ -149,6 +149,15 @@
 - 用法：主機 `training_data/tools/run_seg_pipeline.sh [policy.yaml]` → `M2F=ros ./run_stair_usd.sh`；
   換政策 `ros2 topic pub -t 3 /traversability/policy std_msgs/String "{data: '{\"deny\": [\"stairs\"]}'}"`。
 
+### 2026-11-03 — 草地 + 通行政策實測（growin、M2F=ros、policy deny terrain）
+- 場景 `open_scene_stair_usd.py` 加 `STAIR_USD_GRASS=1`（`run_stair_usd.sh`：`GRASS=1`）：第一個小平台 + 第一段最後一階踢面鋪草地貼圖
+  （只有外觀、無碰撞；貼圖 `~/isaac-sim-docker/home/textures/grass.png` 取自 gazebo-11）。原本第 8 階踏面版本已移除（當時相機畫面完全看不到草地，原因未查明）。
+- Mask2Former 把草地認成 COCO `grass-merged` → ViPlanner **`terrain`**（不是 grass），`policy.yaml` 改為 `deny: [terrain]`。
+- 結果（600 步）：爬樓梯後段（約 step 180–290）有偵測到 terrain、被塗黑，fear 升到 0.2–0.3，但狗**沒停**，照樣走上小平台：
+  ① `GUIDANCE=full` 用 aabbs 子目標一路帶上去；② 狗走近／站上平台後 Mask2Former 改判草地為 `floor`，就不會被擋。
+  另：有一幀幾乎整張（含牆）都被判成 terrain，Mask2Former 在這場景不穩。
+- 除錯工具（scratchpad，未入 repo）：每幀存 rgb + 類別 ID 的 ROS 訂閱腳本。
+
 ## 活躍問題
 | 問題 | 狀態 |
 |---|---|

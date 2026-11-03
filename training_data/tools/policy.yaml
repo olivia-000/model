@@ -4,4 +4,4 @@
 #   allow: optional; if given, every ground class NOT listed here also becomes "static"
 # At run time /traversability/policy (std_msgs/String, JSON with the same keys) replaces it, e.g.
 #   ros2 topic pub -t 3 /traversability/policy std_msgs/String "{data: '{\"deny\": [\"stairs\"]}'}"
-deny: []
+deny: [terrain]   # grass: Mask2Former "grass-merged" -> ViPlanner "terrain" (2026-11-03 grass-step test)
