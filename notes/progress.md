@@ -133,6 +133,11 @@
 - **WVN 在 U 型場景失效**：信心值幾乎全為 0（當前幀重建誤差是走過區域的 10–30 倍）；落差 vs 同層可走 AUROC 0.16–0.34（<0.5，落差反而分數較高）。
   加信心值標準差下限（`CONF_SD_MIN_REL`）無改善。結果 `ushape_noguard_growin_out(_v2)/`；`WVN_DEBUG=1` 印診斷。
 
+### 2026-11-03 — 退回沒有 WVN 的版本
+- 程式碼退回 tag `v2026-10-28`：`viplanner_control.py` 還原（SAVE_WVN 錄製、`_foot_view` 改動、`NO_EDGE_GUARD` 開關都拿掉）、刪 `wvn_offline.py`，
+  `~/isaac-sim-docker/run_stair_usd.sh` 還原（WVN 版留在 `run_stair_usd.sh.wvn`）。
+- WVN 全部程式留在 git 分支 `wvn-trial`（`45d03bc`）；錄製資料 `training_data/wvn/` 未動。
+
 ## 活躍問題
 | 問題 | 狀態 |
 |---|---|

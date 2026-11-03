@@ -118,7 +118,7 @@ JOINT_NAMES = [
 DEFAULT_ANGLES = np.array(
     [0.1, 0.8, -1.5, -0.1, 0.8, -1.5, 0.1, 1.0, -1.5, -0.1, 1.0, -1.5], dtype=np.float32
 )
-KP, KD =40.0, 1.0
+KP, KD = 40.0, 1.0
 ACTION_SCALE = 0.25
 
 # Explicit user request ("好，先做腿部里程計"): Go2's own real, fixed mechanical dimensions, read
@@ -258,10 +258,6 @@ GUIDANCE = _os_check.environ.get("VIPLANNER_GUIDANCE") or "full"
 # "perception" (2026-10-14): the stairs sub-goal comes from stair_perception.py -- the semantic image's
 # stairs pixels + depth -- instead of the scene's aabbs; steering goes to that sub-goal as in "full".
 # Still read from aabbs in this mode: wall / edge repulsion and the stall watchdog (safety net only).
-# Explicit user request (2026-10-28, "測試它會不會掉下去"): VIPLANNER_NO_EDGE_GUARD=1 skips the virtual
-# edge-safety wall strips along each stairs flight (see below), to see whether the robot stays on an
-# unrailed flight without them. Everything else, real-wall repulsion included, stays on.
-_NO_EDGE_GUARD = _os_check.environ.get("VIPLANNER_NO_EDGE_GUARD") == "1"
 if GUIDANCE not in ("full", "planner_steer", "off", "perception"):
     raise ValueError(f"unknown VIPLANNER_GUIDANCE {GUIDANCE!r} (expected full / planner_steer / off / perception)")
 CAMERA_FAR_CLIP = None                    # m; None keeps the camera prim's own far clipping distance
@@ -698,9 +694,9 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         _cs.initialize()
     print("[viplanner] foot ContactSensor prims initialized")
     # true foot world positions, recorded only with VIPLANNER_LEGODOM_DUMP to check the URDF leg
-    # kinematics against the simulated robot (and with VIPLANNER_SAVE_WVN, for WVN's footprint labels)
+    # kinematics against the simulated robot
     _foot_view = None
-    if _os_check.environ.get("VIPLANNER_LEGODOM_DUMP") or _os_check.environ.get("VIPLANNER_SAVE_WVN") == "1":
+    if _os_check.environ.get("VIPLANNER_LEGODOM_DUMP"):
         try:
             from isaacsim.core.prims import XFormPrim
             _foot_view = XFormPrim([f"{dog_prim_path}/{_leg}_foot" for _leg in _LEG_ORDER], name="feet_truth")
@@ -928,18 +924,6 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             return True
         _ghost_sq.raycast_all(carb.Float3(float(x), float(y), float(z_from)), carb.Float3(0.0, 0.0, -1.0), 5.0, _hit)
         return None if best[0] is None else z_from - best[0]
-
-    # Explicit user request (2026-10-28, "加 VIPLANNER_SAVE_WVN=1，錄幾趟上樓"): record what Wild Visual
-    # Navigation needs for an offline trial -- per replan tick a frame (rgb, depth, camera pose, the
-    # plan ViPlanner made), per control step the robot state (true base pose, measured vs commanded
-    # velocity, feet). Diagnostic side-channel only: nothing here feeds back into navigation.
-    _wvn_dir = None
-    if _os_check.environ.get("VIPLANNER_SAVE_WVN") == "1":
-        import time as _time_mod
-        _wvn_dir = _os_check.environ.get("VIPLANNER_WVN_DIR") or \
-            f"{CONTAINER_HOME}/training_data/wvn/{_time_mod.strftime('%Y%m%d_%H%M%S')}"
-        _os_check.makedirs(_wvn_dir, exist_ok=True)
-        print(f"[viplanner] VIPLANNER_SAVE_WVN=1 -- frames + robot state -> {_wvn_dir}")
 
     _RATES = None
     if _os_check.environ.get("VIPLANNER_RATES"):
@@ -1291,17 +1275,12 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             # flight runs along Y -- its sides are the X bounds
             _strip_a = (_f_xmax, _f_xmax + _VIRTUAL_EDGE_THICKNESS, _f_ymin, _f_ymax, -0.5, _f_zmax)
             _strip_b = (_f_xmin - _VIRTUAL_EDGE_THICKNESS, _f_xmin, _f_ymin, _f_ymax, -0.5, _f_zmax)
-        if _NO_EDGE_GUARD:
-            continue
         wall_boxes_xy.append(_strip_a)
         wall_boxes_xy.append(_strip_b)
         _edge_strip_xy_set.add(tuple(round(v, 6) for v in _strip_a[:4]))
         _edge_strip_xy_set.add(tuple(round(v, 6) for v in _strip_b[:4]))
-    if _NO_EDGE_GUARD:
-        print("[viplanner] VIPLANNER_NO_EDGE_GUARD=1 -- virtual edge-safety wall strips OFF")
-    else:
-        print(f"[viplanner] added {2 * len(_flight_clusters)} virtual edge-safety wall strips along "
-              f"{len(_flight_clusters)} detected stairs flight(s)")
+    print(f"[viplanner] added {2 * len(_flight_clusters)} virtual edge-safety wall strips along "
+          f"{len(_flight_clusters)} detected stairs flight(s)")
 
     # --- explicit "seek the stairs" sub-goal, driven by remaining height (z) gap ---
     # The steering math everywhere else in this file only ever looks at horizontal (px, py) --
@@ -1456,11 +1435,6 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         _leg_odom_targets = DEFAULT_ANGLES.copy()  # joint targets the drive is tracking (for torque)
         _leg_odom_prev_t = _leg_odom_prev_vz = _leg_odom_prev_z = None  # for the IMU acceleration
         _legodom_dump = {} if _legodom_dump_path else None
-        _wvn_state = {} if _wvn_dir else None   # VIPLANNER_SAVE_WVN: per-step robot state
-        _wvn_frame_idx = 0
-        if _wvn_dir:
-            _wvn_ep_dir = _os_check.path.join(_wvn_dir, f"ep{episode:03d}")
-            _os_check.makedirs(_wvn_ep_dir, exist_ok=True)
 
         obs_history = deque([np.zeros(45, dtype=np.float32) for _ in range(OBS_HISTORY_LEN)], maxlen=OBS_HISTORY_LEN)
         last_actions = np.zeros(12, dtype=np.float32)
@@ -2735,27 +2709,6 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     traj_world = vip.path_transformer(traj_cam, cam_pos_t, cam_quat_t)
                     pts = traj_world[0].detach().cpu().numpy()
 
-                    if _wvn_dir:
-                        try:
-                            _rgba = camera.get_rgba()
-                            _rgb = (np.asarray(_rgba)[..., :3].astype(np.uint8)
-                                    if _rgba is not None and getattr(_rgba, "ndim", 0) == 3 else None)
-                            np.savez_compressed(
-                                _os_check.path.join(_wvn_ep_dir, f"frame_{_wvn_frame_idx:05d}.npz"),
-                                step=step, t=timeline.get_current_time(),
-                                rgb=_rgb if _rgb is not None else np.zeros((0,), np.uint8),
-                                depth=np.asarray(depth_np, dtype=np.float32),
-                                sem=np.asarray(sem, dtype=np.uint8),               # what ViPlanner saw
-                                sem_truth=np.asarray(_sem_truth, dtype=np.uint8),  # aabbs ground truth, for evaluation
-                                cam_pos=np.asarray(cam_world_pos, dtype=np.float64),
-                                cam_quat_xyzw=np.asarray(cam_quat_xyzw, dtype=np.float64),
-                                hfov_deg=CAMERA_HFOV_DEG,
-                                traj_cam=traj_cam[0].detach().cpu().numpy(), traj_world=pts,
-                                fear=fear_val, planning_goal=np.asarray(planning_goal, dtype=np.float64))
-                            _wvn_frame_idx += 1
-                        except Exception as e:
-                            print("[viplanner] WARNING: WVN frame save failed:", repr(e))
-
                     if depth_pub is not None:
                         try:
                             depth_pub.publish(make_depth_image_msg(
@@ -3124,24 +3077,6 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             _diag_vx_deltas.append(abs(vx - _prev_vx))
             _diag_wz_deltas.append(abs(wz - _prev_wz))
 
-            if _wvn_state is not None:
-                try:
-                    for _k, _v in (("step", step), ("t", timeline.get_current_time()),
-                                   ("base_pos", np.asarray(base_pos_arr)[0]),   # true pose (no logic z offset)
-                                   ("base_quat", base_quat),                    # wxyz
-                                   ("lin_vel_world", np.asarray(dog_art.get_linear_velocities())[0]),
-                                   ("ang_vel_world", ang_vel_world),
-                                   ("cmd_vx", vx), ("cmd_wz", wz),             # command sent to the gait policy
-                                   ("foot_world", np.asarray(_foot_view.get_world_poses()[0]) if _foot_view is not None
-                                    else np.full((4, 3), np.nan)),
-                                   ("wp_idx", wp_idx)):
-                        _wvn_state.setdefault(_k, []).append(np.array(_v, dtype=np.float64))
-                    if step % 1000 == 0:   # periodic save, so a crashed run still leaves its state
-                        np.savez(_os_check.path.join(_wvn_ep_dir, "state.npz"),
-                                 **{k: np.stack(v) for k, v in _wvn_state.items()})
-                except Exception as e:
-                    print("[viplanner] WARNING: WVN state record failed:", repr(e))
-
             if step % 100 == 0:
                 print(
                     f"[viplanner] episode {episode} step {step}: waypoint {wp_idx + 1}/{len(waypoints)} "
@@ -3204,12 +3139,6 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     break
         else:
             print(f"[viplanner] episode {episode}: stopped after max_steps={max_steps}, stuck on waypoint {wp_idx + 1}/{len(waypoints)}")
-
-        if _wvn_state:
-            np.savez(_os_check.path.join(_wvn_ep_dir, "state.npz"),
-                     reached=reached, **{k: np.stack(v) for k, v in _wvn_state.items()})
-            print(f"[viplanner] WVN: episode {episode} -- {_wvn_frame_idx} frames, "
-                  f"{len(_wvn_state.get('step', []))} state steps -> {_wvn_ep_dir}")
 
         if _GHOST:
             _gf = _os_check.path.join(_ghost_log_dir, f"episode_{episode:03d}.npz")  # (_os only exists when collecting)
