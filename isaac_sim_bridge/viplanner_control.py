@@ -300,7 +300,7 @@ if ROBOT == "leo":
     CAMERA_NEAR_CLIP, CAMERA_FAR_CLIP = 0.2, 20.0
     # viewport chase camera (watching only): leo is over twice Go2's size and filled the view at
     # Go2's 1.0 m / 0.55 m (explicit user request: "視角要後退一些它太大了")
-    CHASE_DIST, CHASE_HEIGHT = 2.0, 1.05   # was 2.5 / 1.3, user asked for a little closer
+    CHASE_DIST, CHASE_HEIGHT = 3.2, 1.8    # user 2026-11-03: further back and higher (was 2.0 / 1.05)
 elif ROBOT == "growin":
     # Explicit user request (2026-10-13): second user-supplied robot, viplanner2/1013/growin_description
     # (urdf/growin.urdf -> USD by training_data/tools/urdf_to_usd.py; weight/policy_1001_111828_8940.pt
@@ -333,7 +333,7 @@ elif ROBOT == "growin":
     CAMERA_LOCAL_QUAT_WXYZ = np.array([math.cos(_cam_tilt), 0.0, math.sin(_cam_tilt), 0.0], dtype=np.float32)
     CAMERA_HFOV_DEG = 87.0
     CAMERA_RES = (640, 360)
-    CHASE_DIST, CHASE_HEIGHT = 2.0, 1.05
+    CHASE_DIST, CHASE_HEIGHT = 3.2, 1.8    # user 2026-11-03: further back and higher (was 2.0 / 1.05)
     # the package's other four cameras (same xacro), user request 2026-10-14: the front camera alone
     # kept losing the next flight (it is usually beside or behind the robot in a switchback stairwell,
     # and a flight going DOWN is barely visible to a level camera)
@@ -842,6 +842,24 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # /segmentation/filtered is turned into ViPlanner colours here. Each replan tick waits for the
     # segmentation of its own frame (matched by header stamp), like the blocking HTTP call.
     _M2F_ROS = _os_check.environ.get("VIPLANNER_M2F") == "ros"
+    # per-stage timing of a replan tick (user request 2026-11-03: where do the ~270 ms go?), printed
+    # every 25 replans as mean ms per stage
+    _prof = {"n": 0, "_t": 0.0}
+
+    def _lap(name):
+        _t = time.perf_counter()
+        _prof[name] = _prof.get(name, 0.0) + _t - _prof["_t"]
+        _prof["_t"] = _t
+
+    def _prof_report(step):
+        _prof["n"] += 1
+        if _prof["n"] % 25 == 0:
+            _parts = {k: v for k, v in _prof.items() if k not in ("n", "_t")}
+            print(f"[viplanner] replan timing (mean ms over 25, step {step}): total {1000 * sum(_parts.values()) / 25:.0f} | "
+                  + " ".join(f"{k} {1000 * v / 25:.0f}" for k, v in _parts.items()))
+            for k in _parts:
+                _prof[k] = 0.0
+
     _FEAR_STOP = float(_os_check.environ.get("VIPLANNER_FEAR_STOP") or 0.0)
     FEAR_STOP_CLEAR_TICKS = 10  # replans (~1.6 s) in a row without a stop reason before FEAR_STOP lets go
     _fear_stop_state = {"latched": False, "clear": 0}
@@ -1482,11 +1500,21 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         route_pub = pc_node.create_publisher(_RouteMarkerMsg, "/go2/route", 200)
         _chase_pub = None
         print("[viplanner] RViz view restricted to: /go2/points, /go2/semantic_view, /go2/depth_view, /go2/route")
-        # M2F ROS hook is intentionally disabled here to keep the debug view light; the user
-        # explicitly asked for only the four views above, and the extra /camera/* plus path
-        # publishers were the main source of RViz lag.
+        # M2F=ros hook restored (user 2026-11-03: "通行政策沒有接進來" -- the debug-view trim above had
+        # dropped it, so ViPlanner got ground-truth semantics and the policy never applied). /camera/depth
+        # and /viplanner/waypoints are only published for other consumers, so they stay off here.
         if _M2F_ROS:
-            print("[viplanner] NOTE: M2F=ros is enabled but the extra /camera/* and /viplanner/waypoints publishers are disabled for this debug mode")
+            _m2f_ros["node"] = pc_node
+            _m2f_ros["rgb_pub"] = pc_node.create_publisher(Image, "/camera/rgb", 1)
+            pc_node.create_subscription(Image, "/segmentation/filtered",
+                                        lambda m: _m2f_ros.__setitem__("filtered", m), 1)
+            def _on_raw(m):  # keep the last few, keyed by stamp, to pair with their filtered message
+                _raws = _m2f_ros.setdefault("raws", {})
+                _raws[(m.header.stamp.sec, m.header.stamp.nanosec)] = m
+                while len(_raws) > 4:
+                    _raws.pop(next(iter(_raws)))
+            pc_node.create_subscription(Image, "/segmentation/raw", _on_raw, 4)
+            print("[viplanner] M2F=ros: publishing /camera/rgb, subscribed to /segmentation/raw + /segmentation/filtered")
     except Exception as e:
         print("[viplanner] WARNING: could not set up ROS2 point cloud publisher:", repr(e))
 
@@ -1925,6 +1953,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                         _sem_age_log = []
 
             if _do_plan:
+                _prof["_t"] = time.perf_counter()
                 depth = _lat_depth if _RATES is not None else _get_depth(cam_world_pos, cam_world_quat)
                 if depth is not None:
                     depth_np = np.asarray(depth, dtype=np.float32)
@@ -2018,6 +2047,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     else:
                         active_aabbs = (aabbs_stair_a_blocked
                                         if (wp_idx >= block_first_flight_after_wp or _stair_a_cleared) else aabbs)
+                    _lap("depth")
                     sem, world_xyz = semantic_color_image_with_points(
                         depth_np, cam_world_pos, cam_quat_xyzw, active_aabbs, CAMERA_HFOV_DEG
                     )
@@ -2070,9 +2100,11 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                             print(f"[viplanner] geo_v2: cam height above feet {_cam_h:.3f}m "
                                   f"(sim truth cam z {cam_world_pos[2]:.2f})")
 
+                    _lap("gt_sem")
                     _sem_truth = sem   # before Mask2Former replaces it (for /go2/semantic_truth)
                     if _USE_M2F and _RATES is None:
                         sem = _m2f_segment(sem)
+                    _lap("m2f")
                     if _RATES is not None:
                         sem = _lat_sem  # asynchronous pipeline: whatever the semantics stage last produced
 
@@ -2108,6 +2140,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                         except Exception as e:
                             print("[viplanner] WARNING: semantic image publish failed:", repr(e))
 
+                    _lap("collect+sem_pub")
                     _vip_depth = depth_np
                     # VIPLANNER_POLICY_DEPTH_WALL=1 (POLICY_WALL=1, user request 2026-11-03, a quick check of the
                     # traversability policy until ViPlanner is retrained on flat forbidden ground): in ViPlanner's
@@ -2132,6 +2165,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                                   f"of the image (nearest {np.nanmin(np.where(np.isfinite(_col_near), _col_near, np.nan)):.2f} m) at step {step}")
                     elif _POLICY_DEPTH_WALL and _dm is not None and _dm.shape != depth_np.shape and step % 400 == 0:
                         print(f"[viplanner] WARNING: POLICY_WALL mask {_dm.shape} != depth {depth_np.shape}, not applied")
+                    _lap("policy_wall")
                     depth_t = torch.from_numpy(_vip_depth).float().unsqueeze(0).unsqueeze(0).to(device)
                     sem_t = torch.from_numpy(sem.copy()).float().permute(2, 0, 1).unsqueeze(0).to(device)
                     cam_pos_t = torch.tensor([cam_world_pos if _RATES is None else _lat_depth_pos],
@@ -2812,7 +2846,9 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     goal_t = torch.tensor([planning_goal], dtype=torch.float, device=device)
 
                     goal_robot_frame = vip.goal_transformer(goal_t, cam_pos_t, cam_quat_t)
+                    _lap("guidance")
                     _, traj_cam, fear = vip.plan_dual(depth_t, sem_t, goal_robot_frame)
+                    _lap("viplanner")
                     fear_val = fear.item()
                     if _diag_fear_prev is not None:
                         _diag_fear_deltas.append(abs(fear_val - _diag_fear_prev))
@@ -2860,6 +2896,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                               f"(heading={new_heading_error}, fear={fear_val}, px={px}, py={py}, "
                               f"goal_robot_frame={goal_robot_frame.tolist()}) -- holding last heading_error")
 
+                    _lap("post_plan")
                     if pc_pub is not None and step % RVIZ_PUB_EVERY_N_STEPS == 0:
                         try:
                             # reuse the world_xyz already computed by semantic_color_image_with_points
@@ -2874,6 +2911,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                             print("[viplanner] WARNING: point cloud publish failed:", repr(e))
 
                     # draw the planned trajectory live in the viewport
+                    _lap("pointcloud")
                     traj_world = vip.path_transformer(traj_cam, cam_pos_t, cam_quat_t)
                     pts = traj_world[0].detach().cpu().numpy()
 
@@ -2936,17 +2974,19 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     if _GHOST:
                         _ghost_plans.append((step, wp_idx, float(fear_val), pts.copy(),
                                              np.asarray(planning_goal, dtype=np.float32).copy()))
+                    _lap("publish")
                     draw_iface.clear_lines()
-                    # the debug lines are drawn into every RTX camera, not just the window: skip them headless
-                    # (nobody sees the window; /go2/route has the plan) and with M2F=ros, where they ran through
-                    # the colour image Mask2Former segments (a bright green stroke it labelled floor, 2026-11-03)
-                    if pts.shape[0] >= 2 and not (_HEADLESS or _M2F_ROS):
+                    # the debug lines are drawn into every RTX camera, not just the window: skipped headless
+                    # (nobody sees the window; /go2/route has the plan). Kept with M2F=ros at the user's request
+                    # (2026-11-03) although they also reach the colour image Mask2Former segments (seen labelled floor)
+                    if pts.shape[0] >= 2 and not _HEADLESS:
                         color = (1.0, 0.4, 0.1, 1.0) if fear_val > FEAR_THRESHOLD else (0.4, 1.0, 0.1, 1.0)
                         starts = [pts[i].tolist() for i in range(pts.shape[0] - 1)]
                         ends = [pts[i + 1].tolist() for i in range(pts.shape[0] - 1)]
                         colors = [color] * len(starts)
                         sizes = [4.0] * len(starts)
                         draw_iface.draw_lines(starts, ends, colors, sizes)
+                    _lap("draw"); _prof_report(step)
                 else:
                     print("[viplanner] WARNING: camera.get_depth() returned None at step", step)
 
