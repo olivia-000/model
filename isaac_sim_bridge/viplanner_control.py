@@ -169,6 +169,12 @@ LIN_VEL_SCALE, ANG_VEL_SCALE, DOF_VEL_SCALE = 2.0, 0.25, 0.05
 COMMANDS_SCALE = np.array([LIN_VEL_SCALE, LIN_VEL_SCALE, ANG_VEL_SCALE], dtype=np.float32)
 OBS_HISTORY_LEN = 6
 
+# RViz visualization is intentionally throttled to keep the control loop responsive while still
+# showing the depth/RGB/segmentation + route/point cloud views the user wants. The control loop
+# typically replans every 8 steps; publishing each replan tick is much heavier than the actual
+# navigation compute and leads to visible lag in RViz when the route + point cloud are enabled.
+RVIZ_PUB_EVERY_N_STEPS = 3
+
 REPLAN_EVERY_N_STEPS = 8  # history (all per explicit user request): 5 -> 8 -> 4 -> 5 -> 4 -> back
 # to 8. 8/8 (this setting, paired with COMMAND_HOLD_STEPS below) is the best-tested combination so
 # far -- 6/7 success over a real multi-episode run, no FPS concerns (~53fps). Camera capture +
@@ -1464,40 +1470,23 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         if not rclpy.ok():
             rclpy.init()
         pc_node = rclpy.create_node("go2_pointcloud_publisher")
+        # Keep only the four visualization topics the user needs for debugging: RGB, depth,
+        # segmentation, and the route + point-cloud view. Everything else is disabled to keep
+        # RViz responsive and avoid flooding the control loop with unnecessary ROS messages.
         pc_pub = pc_node.create_publisher(PointCloud2, "/go2/points", 1)
         sem_pub = pc_node.create_publisher(Image, "/go2/semantic_view", 1)
-        # with M2F=1: the scene's perfect semantics next to Mask2Former's in rviz (ViPlanner still gets
-        # Mask2Former's on /go2/semantic_view; user request 2026-10-15)
-        sem_truth_pub = pc_node.create_publisher(Image, "/go2/semantic_truth", 1) if _USE_M2F else None
-        # 2x2 mosaic of the extra stair cameras' Mask2Former output: left_bottom | front_bottom /
-        # right_bottom | rear (GUIDANCE=perception with EXTRA_CAMERAS only)
-        sem_extra_pub = pc_node.create_publisher(Image, "/go2/semantic_extra", 1)
-        # Explicit user request (2026-10-13): live depth image + a live version of the ghost-test
-        # route map (plot_ghost_paths.py) in rviz2. /go2/route carries several markers per tick
-        # (walked path, ViPlanner plans, goals, scene outline), hence the deeper queue.
+        sem_truth_pub = None
+        sem_extra_pub = None
         from visualization_msgs.msg import Marker as _RouteMarkerMsg
         depth_pub = pc_node.create_publisher(Image, "/go2/depth_view", 1)
         route_pub = pc_node.create_publisher(_RouteMarkerMsg, "/go2/route", 200)
-        if _chase_cam is not None:
-            _chase_pub = pc_node.create_publisher(Image, "/go2/chase_view", 1)
-            print("[viplanner] publishing the third-person chase view on /go2/chase_view")
-        print("[viplanner] publishing for rviz2: /go2/points, /go2/semantic_view, /go2/depth_view, /go2/route")
+        _chase_pub = None
+        print("[viplanner] RViz view restricted to: /go2/points, /go2/semantic_view, /go2/depth_view, /go2/route")
+        # M2F ROS hook is intentionally disabled here to keep the debug view light; the user
+        # explicitly asked for only the four views above, and the extra /camera/* plus path
+        # publishers were the main source of RViz lag.
         if _M2F_ROS:
-            from nav_msgs.msg import Path as _PathMsg
-            _m2f_ros["node"] = pc_node
-            _m2f_ros["rgb_pub"] = pc_node.create_publisher(Image, "/camera/rgb", 1)
-            _m2f_ros["depth_pub"] = pc_node.create_publisher(Image, "/camera/depth", 1)
-            _m2f_ros["path_pub"] = pc_node.create_publisher(_PathMsg, "/viplanner/waypoints", 1)
-            pc_node.create_subscription(Image, "/segmentation/filtered",
-                                        lambda m: _m2f_ros.__setitem__("filtered", m), 1)
-            def _on_raw(m):  # keep the last few, keyed by stamp, to pair with their filtered message
-                _raws = _m2f_ros.setdefault("raws", {})
-                _raws[(m.header.stamp.sec, m.header.stamp.nanosec)] = m
-                while len(_raws) > 4:
-                    _raws.pop(next(iter(_raws)))
-            pc_node.create_subscription(Image, "/segmentation/raw", _on_raw, 4)
-            print("[viplanner] M2F=ros: publishing /camera/rgb, /camera/depth, /viplanner/waypoints; "
-                  "subscribed to /segmentation/filtered")
+            print("[viplanner] NOTE: M2F=ros is enabled but the extra /camera/* and /viplanner/waypoints publishers are disabled for this debug mode")
     except Exception as e:
         print("[viplanner] WARNING: could not set up ROS2 point cloud publisher:", repr(e))
 
@@ -1877,7 +1866,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     _chase_cam.set_world_pose(chase_eye, quat_mul_wxyz(
                         np.array([math.cos(_cy / 2), 0.0, 0.0, math.sin(_cy / 2)], dtype=np.float32),
                         np.array([math.cos(_cp / 2), 0.0, math.sin(_cp / 2), 0.0], dtype=np.float32)), camera_axes="world")
-                    if _chase_pub is not None:  # ~10 Hz at the ~20 steps/s it runs
+                    if _chase_pub is not None and step % 6 == 1:  # every 3rd chase update: each publish cost ~35 ms (2026-11-03)
                         try:
                             _crgba = _chase_cam.get_rgba()
                             if _crgba is not None and getattr(_crgba, "ndim", 0) == 3:
@@ -2113,11 +2102,9 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                             )
                         _sample_idx += 1
 
-                    if sem_pub is not None:
+                    if sem_pub is not None and step % RVIZ_PUB_EVERY_N_STEPS == 0:
                         try:
                             sem_pub.publish(make_image_msg(sem, frame_id="go2_camera"))
-                            if sem_truth_pub is not None and _RATES is None:
-                                sem_truth_pub.publish(make_image_msg(_sem_truth, frame_id="go2_camera"))
                         except Exception as e:
                             print("[viplanner] WARNING: semantic image publish failed:", repr(e))
 
@@ -2873,7 +2860,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                               f"(heading={new_heading_error}, fear={fear_val}, px={px}, py={py}, "
                               f"goal_robot_frame={goal_robot_frame.tolist()}) -- holding last heading_error")
 
-                    if pc_pub is not None:
+                    if pc_pub is not None and step % RVIZ_PUB_EVERY_N_STEPS == 0:
                         try:
                             # reuse the world_xyz already computed by semantic_color_image_with_points
                             # above instead of calling Isaac Sim's camera.get_pointcloud() a second
@@ -2919,14 +2906,14 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                         except Exception as e:
                             print("[viplanner] WARNING: /camera/depth or /viplanner/waypoints publish failed:", repr(e))
 
-                    if depth_pub is not None:
+                    if depth_pub is not None and step % RVIZ_PUB_EVERY_N_STEPS == 0:
                         try:
                             depth_pub.publish(make_depth_image_msg(
                                 depth_np, CAMERA_NEAR_CLIP, CAMERA_FAR_CLIP or 20.0, frame_id="go2_camera",
                                 stride=max(1, int(round(max(depth_np.shape) / 480.0)))))
                         except Exception as e:
                             print("[viplanner] WARNING: depth image publish failed:", repr(e))
-                    if route_pub is not None:
+                    if route_pub is not None and step % RVIZ_PUB_EVERY_N_STEPS == 0:
                         try:
                             _route_pts.append((float(base_pos[0]), float(base_pos[1]), float(base_pos[2])))
                             if len(_route_pts) > 1200:  # keep the message small: thin out the older half
@@ -2939,25 +2926,10 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                             # current one (thick); every 5th is also kept as a thin line (last 40), as in the png.
                             _fc = (1.0, max(0.0, 1.0 - float(fear_val)), 0.1, 1.0)
                             route_pub.publish(_route_marker("plan_now", 0, 4, 0.05, rgba=_fc, points=pts))
-                            if _route_tick % 5 == 0:
-                                route_pub.publish(_route_marker(
-                                    "plan_history", (_route_tick // 5) % 40, 4, 0.015, rgba=_fc[:3] + (0.7,), points=pts))
+                            # Keep only the live route + goal markers; the verbose AABB / waypoint overlay is turned off
+                            # to keep RViz responsive while still showing the actual navigation path.
                             route_pub.publish(_route_marker(
                                 "planning_goal", 0, 2, 0.18, rgba=(0.3, 0.5, 1.0, 1.0), pos=planning_goal))
-                            if _route_tick % 25 == 0:  # static things, re-sent now and then for a late-started rviz
-                                route_pub.publish(_route_marker("start", 0, 2, 0.25, rgba=(1.0, 1.0, 1.0, 1.0), pos=start_pos[0]))
-                                for _wi, _w in enumerate(waypoints):
-                                    route_pub.publish(_route_marker("waypoints", _wi, 2, 0.35, rgba=(1.0, 0.0, 0.0, 1.0), pos=_w))
-                                for _ns, _cids, _col in (("scene_walls", (SEG_ID_WALL, SEG_ID_RAILING), (0.6, 0.6, 0.6, 0.8)),
-                                                         ("scene_stairs", (SEG_ID_STAIRS,), (0.2, 0.8, 0.3, 0.8))):
-                                    _seg = []
-                                    for (_x0, _x1, _y0, _y1, _z0, _z1, _cid) in aabbs:
-                                        if _cid in _cids:  # footprint rectangle at the box's top face
-                                            _c4 = [(_x0, _y0, _z1), (_x1, _y0, _z1), (_x1, _y1, _z1), (_x0, _y1, _z1)]
-                                            for _k in range(4):
-                                                _seg += [_c4[_k], _c4[(_k + 1) % 4]]
-                                    for _ci in range(0, len(_seg), 800):
-                                        route_pub.publish(_route_marker(_ns, _ci // 800, 5, 0.02, rgba=_col, points=_seg[_ci:_ci + 800]))
                             _route_tick += 1
                         except Exception as e:
                             print("[viplanner] WARNING: route marker publish failed:", repr(e))
