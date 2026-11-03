@@ -3214,11 +3214,21 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     _fear_stop_state["latched"] = False
                     print(f"[viplanner] FEAR_STOP released after {FEAR_STOP_CLEAR_TICKS} clear replans at step {step}")
                 if _fear_stop_state["latched"]:
-                    target_vx, target_wz = 0.0, 0.0
+                    # no forward motion, but it may turn in place toward the planning goal (user request
+                    # 2026-11-03): stopped on Stair A with its body turned south, the camera only saw the
+                    # 1F grass below the flight and, unable to turn back, it stayed locked at the edge.
+                    # Facing the goal (within ~17 deg) it just stands -- the forbidden area is ahead.
+                    target_vx = 0.0
+                    _to_goal = quat_rotate_inverse_wxyz(base_quat, np.array(
+                        [planning_goal[0] - base_pos[0], planning_goal[1] - base_pos[1], 0.0], dtype=np.float32))
+                    _goal_err = math.atan2(_to_goal[1], _to_goal[0])
+                    target_wz = (max(-MAX_YAW_RATE, min(MAX_YAW_RATE, YAW_GAIN * _goal_err))
+                                 if abs(_goal_err) > 0.3 else 0.0)
                     if step % 100 == 0:
                         print(f"[viplanner] FEAR_STOP: fear {fear_val:.2f} (limit {_FEAR_STOP:.2f}), policy-denied "
                               f"{100 * _m2f_ros.get('denied_frac', 0.0):.0f}% of the frame, "
-                              f"{_fear_stop_state['clear']} clear replans, standing still at step {step}")
+                              f"{_fear_stop_state['clear']} clear replans, goal {math.degrees(_goal_err):+.0f} deg, "
+                              f"no forward motion at step {step}")
 
             SMOOTH_RATE = 0.15
             vx += (target_vx - vx) * SMOOTH_RATE
