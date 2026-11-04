@@ -25,3 +25,4 @@ __pycache__/
 .claude/scheduled_tasks.lock
 nav_stack/logs/
 nav_stack/docker/build.log
+policy_filter.log
