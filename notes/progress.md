@@ -236,6 +236,18 @@
 - 修過的坑（細節 history.md 11-04）：IMU 要平均不能取瞬間值；靜態初始化要「站著→起步」；ZUPT 只看影像會誤判；
   影像實際落後兩個控制步；大型 best-effort 深度影像收不到；DDS 參與者數量上限；cupy 14/torch CUDA 13 版本。
 
+### 2026-11-04（下午）— 回到 aabbs 版：即時通行政策、目標點實驗、Swin-S vs Swin-L
+- 拿掉步道上的人；rviz 改 `go2_route_seg.rviz`（點雲 `/go2/points`、路線 `/go2/route` 含樓梯/牆俯視框線、分割影像；深度關）。
+- 通行政策 JSON 加選用欄位 `relabel`（`{"deny": [], "relabel": {"terrain": "floor"}}` = 草地當地板走）；只有被改成障礙類別的像素才算禁止
+  （POLICY_WALL 假牆只對這些）。通行政策程式 log：`training_data/tools/policy_filter.log`。
+  主機 foxy 的 ros2 指令**不要設 CYCLONEDDS_URI**（那份 xml 是 humble 用的，foxy 讀不懂）。
+- 新開關：`EDGE_GUARD=0`（關虛擬邊緣牆）、`GOAL=x,y,z|2f`（單次啟動改目標）；轉向死區依導引模式 full 5° / hybrid 10° / 其他 15°。
+- 目標點實驗（樓梯口、平台東側、樓梯南/北側、Stair B 底下）後**改回 2F 房間中央**；出生點面向建築物。
+- Mask2Former Swin-S vs Swin-L（`tools/m2f_compare.py`，結果 `training_data/m2f_compare_2026-11-04.txt`）：
+  三樓樓梯間 mIoU 70.8 vs 75.1%；U 型＋草地 49.1 vs 56.2%（可走地面認對 57 vs 79%）；5090 每張 20.5 vs 29.3 ms。維持用 Swin-L。
+  U 型測試集 `training_data/ushape_rgb_test/`（423 張，M2F=0 錄真值，GOAL=2f）。真值沒有草地類別，只能分三組比。
+- 現行指令：`SCENE=ushape ROBOT=growin GRASS=1 M2F=ros POLICY_WALL=1 GUIDANCE=hybrid CAM_TILT=20 MAX_STEPS=8000 CONTROL_HZ=50 ./run_stair_usd.sh`
+
 ## 活躍問題
 | 問題 | 狀態 |
 |---|---|
