@@ -868,6 +868,17 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # frame and use the newest segmentation that has come back (normally the previous replan's frame,
     # ~0.16 s old) instead of waiting ~90 ms for this frame's -- runs are then no longer repeatable.
     _M2F_ASYNC = _M2F_ROS and _os_check.environ.get("VIPLANNER_M2F_ASYNC") == "1"
+    # VIPLANNER_NAV_STACK=1 (NAV=1, route 1, user decision 2026-11-04): publish IMU / clock / gray /
+    # depth / camera_info for the Jazzy nav stack (elevation_mapping_cupy + OpenVINS, see nav_ros_io.py)
+    # and read back /vio/odom + /elevation/height. VIPLANNER_POSE=vio: the guidance logic uses the VIO
+    # base pose instead of the sim's (the camera is still placed with the true pose -- it renders the
+    # world, it does not estimate anything). Until VIO has initialised the true pose is used.
+    _NAV_STACK = _os_check.environ.get("VIPLANNER_NAV_STACK") == "1"
+    _POSE_VIO = _NAV_STACK and _os_check.environ.get("VIPLANNER_POSE") == "vio"
+    # VIPLANNER_OBSTACLE=elevation: wall repulsion + edge safety from the elevation map, not the aabbs
+    _OBST_ELEV = _NAV_STACK and _os_check.environ.get("VIPLANNER_OBSTACLE") == "elevation"
+    NAV_GRAY_EVERY, NAV_DEPTH_EVERY = 2, 4   # control steps: 25 / 12.5 Hz sim time at CONTROL_HZ=50
+    _nav_io = None
     _USE_M2F = _os_check.environ.get("VIPLANNER_M2F") == "1" or _M2F_ROS
     _m2f_url = _os_check.environ.get("VIPLANNER_M2F_URL") or "http://127.0.0.1:8765/seg"
     _m2f_stat = {"ok": 0, "fail": 0, "ms": 0.0}
@@ -1515,6 +1526,10 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     _raws.pop(next(iter(_raws)))
             pc_node.create_subscription(Image, "/segmentation/raw", _on_raw, 4)
             print("[viplanner] M2F=ros: publishing /camera/rgb, subscribed to /segmentation/raw + /segmentation/filtered")
+        if _NAV_STACK:
+            from nav_ros_io import NavRosIO
+            _nav_io = NavRosIO(pc_node, dog_art, float(_physics_hz or 60), CAMERA_RES, CAMERA_HFOV_DEG,
+                               CAMERA_LOCAL_POS, CAMERA_LOCAL_QUAT_WXYZ)
     except Exception as e:
         print("[viplanner] WARNING: could not set up ROS2 point cloud publisher:", repr(e))
 
@@ -1928,6 +1943,39 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                         except Exception as e:
                             print("[viplanner] WARNING: chase view publish failed:", repr(e))
 
+            # nav stack I/O after every camera is placed with the true pose (see _NAV_STACK)
+            if _nav_io is not None:
+                try:
+                    _nav_io.set_camera_time()
+                    _nav_raw_pos = base_pos + np.array([0.0, 0.0, _logic_z_off], dtype=np.float32) if _logic_z_off else base_pos
+                    _nav_io.record_truth(_nav_raw_pos, base_quat)
+                    if step % NAV_GRAY_EVERY == 0:
+                        _nav_rgba = camera.get_rgba()
+                        if _nav_rgba is not None and getattr(_nav_rgba, "ndim", 0) == 3:
+                            _nav_io.publish_gray(np.asarray(_nav_rgba))
+                    if step % NAV_DEPTH_EVERY == 0:
+                        _nav_depth = camera.get_depth()
+                        if _nav_depth is not None:
+                            _nav_io.publish_depth(np.asarray(_nav_depth))
+                    _nav_io.spin(rclpy)
+                    _vw = _nav_io.vio_world()
+                    if _vw is not None and step % 100 == 0:
+                        _vyaw = math.degrees(math.atan2(2 * (_vw[2][0] * _vw[2][3] + _vw[2][1] * _vw[2][2]),
+                                                        1 - 2 * (_vw[2][2] ** 2 + _vw[2][3] ** 2)))
+                        _tyaw = math.degrees(math.atan2(2 * (base_quat[0] * base_quat[3] + base_quat[1] * base_quat[2]),
+                                                        1 - 2 * (base_quat[2] ** 2 + base_quat[3] ** 2)))
+                        print(f"[viplanner] DIAG VIO error: xy={np.linalg.norm(_vw[1][:2] - _nav_raw_pos[:2]):.3f}m "
+                              f"z={_vw[1][2] - _nav_raw_pos[2]:+.3f}m yaw={(_vyaw - _tyaw + 180) % 360 - 180:+.1f}deg "
+                              f"age={_nav_io.t - _vw[0]:.2f}s (step={step})")
+                    if _POSE_VIO and _vw is not None:
+                        # guidance from here on sees the estimate (same logic-height convention as above)
+                        base_pos = np.asarray(_vw[1], dtype=np.float32)
+                        if _logic_z_off:
+                            base_pos = base_pos - np.array([0.0, 0.0, _logic_z_off], dtype=np.float32)
+                        base_quat = np.asarray(_vw[2], dtype=np.float32)
+                except Exception as _nav_e:
+                    if step % 200 == 0:
+                        print(f"[viplanner] WARNING: nav stack I/O failed at step {step}:", repr(_nav_e))
             if _RATES is None:
                 _do_plan = step % REPLAN_EVERY_N_STEPS == 1
             else:
@@ -3145,7 +3193,15 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     centering_strength = min(1.0, CENTERLINE_GAIN * abs(lateral_error))
                     target_wz = target_wz * (1.0 - centering_strength) + pull_wz * centering_strength
 
-            wall_dist, wall_dx, wall_dy, _wall_box = _nearest_wall(base_pos[0], base_pos[1], base_pos[2])
+            if _OBST_ELEV:
+                # OBSTACLE=elevation: walls / obstacles / a flight's open sides from the elevation map
+                # (nav_ros_io.nearest_hazard) instead of the aabbs and the virtual edge strips; a "drop"
+                # hazard takes the edge strip's handling below
+                wall_dist, wall_dx, wall_dy, _wall_box, _elev_drop = (_nav_io.nearest_hazard(
+                    base_pos[0], base_pos[1], base_pos[2] - (GHOST_BASE_HEIGHT if _logic_z_off else ROBOT_STAND_HEIGHT)) if _nav_io is not None
+                    else (1e9, 0.0, 0.0, None, False))
+            else:
+                wall_dist, wall_dx, wall_dy, _wall_box = _nearest_wall(base_pos[0], base_pos[1], base_pos[2])
             # push_body: world-frame away-from-wall vector (wall_dx,wall_dy), rotated into the body
             # frame -- still needed below for the escape heading itself, just not for the margin
             # width any more (see the half-diagonal comment above).
@@ -3156,6 +3212,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             _is_edge_strip = _wall_box is not None and (
                 round(_wall_box[0], 6), round(_wall_box[1], 6), round(_wall_box[2], 6), round(_wall_box[3], 6)
             ) in _edge_strip_xy_set
+            if _OBST_ELEV:
+                _is_guardrail, _is_edge_strip = False, _elev_drop
             # Take 5, per explicit user request ("把對角線加回去好了") after the real root cause of
             # the stairs-entrance hesitation turned out to be unrelated to this margin at all (see
             # the near_stairs_entrance / on_floor_reaching_goal / on_stairs gating fixes elsewhere in

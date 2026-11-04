@@ -1,0 +1,24 @@
+# elevation_mapping_cupy setup for the sim robot (route 1, 2026-11-04). Loaded after the package's own
+# config/core/core_param.yaml, so only what differs is here.
+# Input: /camera/points (depth_image_proc from /camera/depth + /camera/camera_info), in camera_optical;
+# pose: TF odom -> base_link from vio_relay.py (OpenVINS); base_link -> camera_optical from the sim.
+/elevation_mapping_node:
+  ros__parameters:
+    map_frame: 'odom'
+    base_frame: 'base_link'
+    corrected_map_frame: 'odom'
+    resolution: 0.05          # m; stair treads are 0.25-0.30 m, risers 0.15-0.18 m
+    map_length: 8.0           # m (160 x 160 cells)
+    enable_drift_compensation: false   # pose comes from VIO; one source of z correction is enough
+    use_initializer_at_start: true
+    initialize_frame_id: ['base_link']
+    initialize_tf_offset: [-0.53]      # base_link stands this high above the ground (growin); run_nav.sh overrides
+    subscribers:
+      front_cam:
+        topic_name: '/camera/points'
+        data_type: pointcloud
+    publishers:
+      elevation_map_raw:
+        layers: ['elevation', 'variance', 'traversability']
+        basic_layers: ['elevation']
+        fps: 5.0
