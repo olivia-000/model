@@ -269,6 +269,9 @@ GUIDANCE = _os_check.environ.get("VIPLANNER_GUIDANCE") or "full"
 # Still read from aabbs in this mode: wall / edge repulsion and the stall watchdog (safety net only).
 if GUIDANCE not in ("full", "planner_steer", "off", "perception", "hybrid"):
     raise ValueError(f"unknown VIPLANNER_GUIDANCE {GUIDANCE!r} (expected full / planner_steer / off / perception / hybrid)")
+# Narrower yaw deadzone than the 15 deg default (user 2026-11-04): with "full" the robot settled ~13 deg off
+# the goal line, inside the deadzone, and walked a long curve instead of straight at the goal.
+YAW_DEADZONE_RAD = math.radians({"full": 5.0, "hybrid": 10.0}.get(GUIDANCE, 15.0))
 CAMERA_FAR_CLIP = None                    # m; None keeps the camera prim's own far clipping distance
 # Extra cameras used ONLY to find stairs (GUIDANCE=perception); ViPlanner itself still sees the main
 # camera only. (name, local xyz, local rpy [rad, URDF order], horizontal FOV deg), 640 x 360 each.
