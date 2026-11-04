@@ -76,7 +76,7 @@ imu0:
   gyroscope_random_walk: {GYRO_RW}
   rostopic: /imu/data
   time_offset: 0.0
-  update_rate: 250
+  update_rate: 200
   model: "kalibr"
   Tw:
 {eye}

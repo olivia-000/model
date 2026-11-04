@@ -1,7 +1,7 @@
 #!/bin/bash
 # Route 1 nav stack (2026-11-04): OpenVINS mono VIO + elevation_mapping_cupy in the Jazzy container
 # (image viplanner-nav:jazzy, built from nav_stack/docker). Start it next to the sim launched with
-#   NAV=1 PHYSICS_HZ=500 ./run_stair_usd.sh        (POSE=vio to steer by the VIO pose)
+#   NAV=1 PHYSICS_HZ=200 ./run_stair_usd.sh        (POSE=vio to steer by the VIO pose)
 # Inside: nav_bridge.py, one process (one DDS participant -- the host ran out of CycloneDDS participant
 # indices with one per script) holding start_vio.py's OpenVINS config writer + supervisor (OpenVINS itself
 # runs as its child), vio_relay.py (/ov_msckf/odomimu -> /vio/odom + TF odom->base_link),

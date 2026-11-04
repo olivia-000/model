@@ -2,7 +2,7 @@
 # OpenVINS estimator config for the sim robot (route 1, 2026-11-04), from open_vins config/rs_d455
 # (commit 6948812): mono, exact sim calibration except the camera time offset (estimated online), ZUPT
 # needs the IMU chi2 test AND small disparity (zupt_chi2_multipler 0 = disparity only: with no features
-# it saw zero disparity and froze the velocity while walking), tracking at the 25 Hz of /camera/gray, lower FAST threshold for the
+# it saw zero disparity and froze the velocity while walking), tracking at the ~17 Hz of /camera/gray, lower FAST threshold for the
 # plain sim surfaces. start_vio.py copies it next to the generated kalibr files.
 
 verbosity: "INFO" # ALL, DEBUG, INFO, WARNING, ERROR, SILENT
@@ -89,7 +89,7 @@ grid_x: 5 # extraction sub-grid count for horizontal direction (uniform tracking
 grid_y: 5 # extraction sub-grid count for vertical direction (uniform tracking)
 min_px_dist: 15 # distance between features (features near each other provide less information)
 knn_ratio: 0.70 # descriptor knn threshold for the top two descriptor matches
-track_frequency: 25.0 # frequency we will perform feature tracking at (in frames per second / hertz)
+track_frequency: 17.0 # frequency we will perform feature tracking at (in frames per second / hertz)
 downsample_cameras: false # will downsample image in half if true
 num_opencv_threads: 4 # -1: auto, 0-1: serial, >1: number of threads
 histogram_method: "HISTOGRAM" # NONE, HISTOGRAM, CLAHE

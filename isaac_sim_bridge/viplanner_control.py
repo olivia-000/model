@@ -877,7 +877,9 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     _POSE_VIO = _NAV_STACK and _os_check.environ.get("VIPLANNER_POSE") == "vio"
     # VIPLANNER_OBSTACLE=elevation: wall repulsion + edge safety from the elevation map, not the aabbs
     _OBST_ELEV = _NAV_STACK and _os_check.environ.get("VIPLANNER_OBSTACLE") == "elevation"
-    NAV_GRAY_EVERY, NAV_DEPTH_EVERY = 2, 4   # control steps: 25 / 12.5 Hz sim time at CONTROL_HZ=50
+    # control steps: ~17 / ~8 Hz sim time at CONTROL_HZ=50 (was 2 / 4; lowered with PHYSICS_HZ 500 -> 200
+    # when the sim ran at ~9 fps, user 2026-11-04)
+    NAV_GRAY_EVERY, NAV_DEPTH_EVERY = 3, 6
     # OpenVINS' static init needs the robot to stand still for its init window and then start moving
     # (the jerk is the trigger). The robot turned on the spot from step 1, and OpenVINS initialised in
     # mid-turn with gravity wrong (z ran off at ~2 g, 2026-11-04) -> stand still this long first, like a

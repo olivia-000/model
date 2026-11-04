@@ -12,13 +12,14 @@ and it reads back
 
 The IMU is the articulation's base state read in a PhysX step callback: gyro = body angular velocity,
 accelerometer = specific force (finite difference of the world linear velocity minus gravity), both
-in the base frame, plus white noise. Needs VIPLANNER_PHYSICS_HZ >= 200 to be usable by OpenVINS
+in the base frame, plus white noise. Needs VIPLANNER_PHYSICS_HZ >= 200 to be usable by OpenVINS (200 is what is run: 500 made the sim ~9 fps)
 (at the default 60 Hz it still publishes, with a warning).
 
 The ViPlanner camera is not attached to the robot: viplanner_control moves it every control step to
 the pose of the base read at the start of that step. An image read after update k shows the base pose
 of step k-2 -- set_camera_time() records the placement times and images are stamped accordingly.
 """
+import array
 import contextlib
 import math
 import warnings
@@ -61,7 +62,7 @@ def _quat_rotate_inverse_wxyz(q, v):
 
 class NavRosIO:
     def __init__(self, node, dog_art, physics_hz, cam_res, cam_hfov_deg, cam_local_pos, cam_local_quat_wxyz,
-                 imu_hz=250.0, gyro_noise=1.7e-4, accel_noise=2.0e-3, seed=0):
+                 imu_hz=200.0, gyro_noise=1.7e-4, accel_noise=2.0e-3, seed=0):
         from nav_msgs.msg import Odometry
         from rclpy.qos import DurabilityPolicy, QoSProfile
         from rosgraph_msgs.msg import Clock
@@ -191,7 +192,9 @@ class NavRosIO:
         m = self._Image()
         m.header.stamp, m.header.frame_id = _stamp(self._img_t), "camera_optical"
         m.height, m.width, m.encoding, m.is_bigendian, m.step = h, w, encoding, 0, w * bpp
-        m.data = arr.tobytes()
+        # array('B'), not bytes: rclpy checks a bytes value element by element in Python -- that one line
+        # was 47 % of the sim's time (py-spy, 2026-11-04); viplanner_control's /camera/rgb does the same
+        m.data = array.array("B", arr.tobytes())
         (self._gray_pub if encoding == "mono8" else self._depth_pub).publish(m)
         self._info.header.stamp = m.header.stamp
         self._info_pub.publish(self._info)
