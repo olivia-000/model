@@ -217,6 +217,15 @@
 - 追蹤畫面每 2 步：rviz 2.5→6.7 張/秒，但每步 50→67 ms；改 480×270（未測）。新增 `GUIDANCE=hybrid`（平地 planner_steer、
   樓梯上或距樓梯子目標 <1.5 m 改 full），未測。待辦：測 hybrid、量 replan 那 270 ms 的來源、轉角加途經點。
 
+### 2026-11-04 — 上實機路線定案：路線一（RGB-D + elevation_mapping_cupy + OpenVINS 單目 VIO）
+- **備份**：git tag `v2026-11-04`、`~/Desktop/viplanner2_backups/viplanner2_code_2026-11-04.bundle`（git 全歷史）、
+  `isaac-sim-docker_2026-11-04.tar.gz`（腳本/場景/rviz/robots/tools，不含 log 與快取）。
+- 用戶決定：高度圖用 elevation_mapping_cupy（`ros2` 分支，只支援 Jazzy）、VIO 用 OpenVINS **單目**、高度圖與 VIO **一起換**、
+  場景紋理做成開關（`TEXTURE=1`）、實機型號未定先做模擬。細節見 history.md 11-04。
+- 新 Jazzy 容器（CUDA 12.8 + cupy + grid_map + elevation_mapping_cupy + OpenVINS）；用戶已同意新 topic：
+  `/clock`、`/imu/data`、`/camera/camera_info`、`/vio/odom`、`/elevation/height`（+ TF）。VIO 影像用既有 `/camera/rgb`。
+- 控制迴圈新開關 `POSE=vio`、`OBSTACLE=elevation`（aabbs 版保留做 A/B）。
+
 ## 活躍問題
 | 問題 | 狀態 |
 |---|---|

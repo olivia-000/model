@@ -652,3 +652,16 @@ PLAY 事件因此不再切換。為什麼只有 growin + 方塊場景會中，�
   深度直接用、`/camera/depth` 只是發布；每次 replan 用 header stamp 同步等語意圖（跟原本 HTTP 一樣阻塞，結果可重現）。
 - 政策 subscriber 用 volatile QoS（transient_local 會跟 volatile 的 publisher 不相容）；`ros2 topic pub --once` 可能在 discovery 前就送出而遺失，用 `-t 3`。
 - 先前擔心的 CycloneDDS 65500B 訊息上限：實測 960×600 rgb8（1.7 MB）在 foxy↔humble 間正常傳輸。
+
+## 2026-11-04 — 上實機路線：RGB-D + elevation_mapping_cupy + OpenVINS（用戶決定）
+- 討論過程：WVN 無法取代 aabbs（只能補牆壁排斥/卡住偵測，看不出落差、無紋理場景失效）；純 RGB 方案（單眼深度、雙目、語意擴充、teacher–student）
+  實機成熟度較低 → 用戶選「路線一」：深度相機 + 局部高度圖 + VIO，語意仍用 Mask2Former + 通行政策表。
+- 用戶選擇：①高度圖用 elevation_mapping_cupy（不自寫）；②高度圖與 VIO 一起換（不分階段）；③VIO 單目（不加第二顆相機）；
+  ④U 型場景加紋理但做成開關；⑤實機型號/感測器/運算平台未定。
+- 事實：elevation_mapping_cupy 維護中的是 `ros2` 分支（2026-10 最新），只標 ROS 2 Jazzy + CUDA 12；`main` 是 ROS 1 舊版。
+  主機 foxy、Isaac 容器 humble 都不能跑 → 新增 Jazzy 容器（上游 Dockerfile.x64 基底 cuda 12.6，RTX 5090 需改 12.8）。
+  OpenVINS 吃 IMU + 灰階影像，不用深度。
+- aabbs 仍在用的地方（要被取代）：牆壁排斥 `wall_boxes_xy`、樓梯邊緣虛擬牆、卡住偵測、hybrid/full 的樓梯子目標與中心線、機身 x/y/yaw 真值。
+  已有的非 aabbs 元件：`stair_map.py`（GUIDANCE=perception）、`leg_odometry.py`（只有垂直高度）。
+- 風險：IMU 需 ≥200 Hz 模擬時間取樣（現在一控制步發一次，可能要 PHYSICS_HZ=500）；單目 VIO 在無紋理 U 型場景可能追不到特徵。
+- 備份：tag `v2026-11-04`、`~/Desktop/viplanner2_backups/viplanner2_code_2026-11-04.bundle`、`isaac-sim-docker_2026-11-04.tar.gz`。
