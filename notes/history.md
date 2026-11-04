@@ -665,3 +665,21 @@ PLAY 事件因此不再切換。為什麼只有 growin + 方塊場景會中，�
   已有的非 aabbs 元件：`stair_map.py`（GUIDANCE=perception）、`leg_odometry.py`（只有垂直高度）。
 - 風險：IMU 需 ≥200 Hz 模擬時間取樣（現在一控制步發一次，可能要 PHYSICS_HZ=500）；單目 VIO 在無紋理 U 型場景可能追不到特徵。
 - 備份：tag `v2026-11-04`、`~/Desktop/viplanner2_backups/viplanner2_code_2026-11-04.bundle`、`isaac-sim-docker_2026-11-04.tar.gz`。
+
+## 2026-11-04 — 路線一實作與除錯（nav_stack + nav_ros_io）
+- 映像 `viplanner-nav:jazzy`：cupy 須 <14（14 版拉 numpy 2，Jazzy 的 cv_bridge/ros2_numpy 是 numpy 1.26）；torch 只能從 cu128 索引裝
+  （加 PyPI 當 extra index 時 pip 選了 CUDA 13 版，驅動 570 只到 12.8）；elevation_mapping_cupy 的 traversability filter 一定要 torch；
+  OpenVINS 在 Jazzy 要把 image_transport / tf2_geometry_msgs / cv_bridge 的 `.h` 改 `.hpp`；Dockerfile 裡 `colcon ... | tail` 會吃掉錯誤碼。
+- OpenVINS 設定檔第一行必須是 `%YAML:1.0`（前面加註解會 "Input file is invalid"）。
+- IMU：500 Hz 物理步的速度差分取「瞬間值」每兩步發一次 → 腳著地衝擊 aliasing，VIO 在狗靜止時算出走了 8 m。改發兩次訊息間的平均（Δv/Δt）。
+- 靜態初始化需要「靜止一段 → 起步衝擊」：狗一開始就原地轉 → 在轉動中初始化、重力估錯（z 以 ~2g 掉）。改成 VIO 未啟動前「站 3 s、原地轉 1 s」循環
+  （原本往前走 1 s，但 U 型出生點面向透明外牆，看出去沒特徵、又一直撞那面牆）。`NAV_HOLD_STEPS` / `NAV_WAIT_MAX_STEPS`。
+- ZUPT `zupt_chi2_multipler: 0` = 只看影像位移 → 沒特徵時位移 0，走路中被鎖成靜止（誤差每 2 s 多 1.2 m = 步行速度）。改為 IMU 卡方 + 位移都要過。
+- 影像時間：OpenVINS 線上校正把相機-IMU 時間差估在 -0.018~-0.021 s → 畫面是「兩個控制步前」擺放相機時的位姿（原以為一步），已改 `set_camera_time`。
+- 深度 640×360 float（920 KB）用 best-effort 訂閱完全收不到（CycloneDDS 掉一個片段就丟整個樣本；`ros2 topic hz` 用 reliable 收得到）→
+  自寫 `depth_to_points.py`（reliable、每 4 像素取 1）取代 depth_image_proc。灰階 230 KB best-effort 正常。
+- 主機 CycloneDDS 參與者上限（約 10）：容器 6 個程序 + Isaac + M2F 兩個 + ros2 CLI 超過 → 重啟的 OpenVINS 建不了 node（exit 250）。
+  合併成 `nav_bridge.py` 一個程序（同一 context 共用一個參與者）；跑的時候少開 ros2 CLI。共用的 cyclonedds.xml 沒改。
+- 模擬瞬移重置（下一趟）會讓 VIO 發散 → OvSupervisor 估計速度 >3 m/s 就重啟並清高度圖；模擬端 `reset_vio()` 丟掉舊 session；
+  掉出場景/翻倒判斷改用模擬真值（是評估不是機器人決策）。
+- U 型外牆透明（用戶 11-03 要求）但有碰撞：相機看不到 → 高度圖、Mask2Former 都偵測不到；aabbs 有。

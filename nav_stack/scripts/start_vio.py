@@ -2,16 +2,19 @@
 """Start OpenVINS (monocular) with a config generated from what the sim publishes.
 
 Waits for /tf_static (base_link -> camera_optical, which carries CAM_TILT) and /camera/camera_info,
-writes estimator_config.yaml + kalibr_imucam_chain.yaml + kalibr_imu_chain.yaml to OUT_DIR, then
-execs ov_msckf's run_subscribe_msckf in namespace /ov_msckf. The IMU is base_link itself
+writes estimator_config.yaml + kalibr_imucam_chain.yaml + kalibr_imu_chain.yaml to OUT_DIR; OvSupervisor
+then runs ov_msckf's run_subscribe_msckf in namespace /ov_msckf. The IMU is base_link itself
 (nav_ros_io.py publishes /imu/data in base_link), so T_cam_imu is the inverse of that TF.
-Sim intrinsics / extrinsics / time offset are exact -> online calibration is off.
+Sim intrinsics / extrinsics are exact -> only the camera time offset is calibrated online.
+Used by nav_bridge.py (one process for all the nav stack's own nodes).
 """
 import os
-import sys
+import subprocess
+import time
 
 import numpy as np
 import rclpy
+from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import CameraInfo
 from tf2_msgs.msg import TFMessage
@@ -30,29 +33,8 @@ def quat_to_R(x, y, z, w):
                      [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
 
 
-def wait_inputs():
-    rclpy.init()
-    node = rclpy.create_node("ov_config_writer")
-    got = {}
-
-    def on_tf(m):
-        for t in m.transforms:
-            if t.header.frame_id == "base_link" and t.child_frame_id == "camera_optical":
-                got["tf"] = t.transform
-
-    latched = QoSProfile(depth=10, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-    node.create_subscription(TFMessage, "/tf_static", on_tf, latched)
-    node.create_subscription(CameraInfo, "/camera/camera_info", lambda m: got.setdefault("info", m), 2)
-    print("[start_vio] waiting for /tf_static base_link->camera_optical and /camera/camera_info ...", flush=True)
-    while rclpy.ok() and not ("tf" in got and "info" in got):
-        rclpy.spin_once(node, timeout_sec=0.5)
-    node.destroy_node()
-    rclpy.shutdown()
-    return got["tf"], got["info"]
-
-
-def main():
-    tf, info = wait_inputs()
+def write_config(tf, info):
+    """Write the OpenVINS config for this camera TF / camera_info; returns the command that runs it."""
     r, p = tf.rotation, tf.translation
     R_bc = quat_to_R(r.x, r.y, r.z, r.w)            # camera_optical axes in base_link
     t_bc = np.array([p.x, p.y, p.z])
@@ -115,9 +97,75 @@ imu0:
             "-p", f"config_path:={OUT_DIR}/estimator_config.yaml", "-p", "use_sim_time:=true",
             "-p", "use_stereo:=false", "-p", "max_cameras:=1", "-p", "verbosity:=INFO",
             "-p", "publish_global_to_imu_tf:=false", "-p", "publish_calibration_tf:=false"]
-    sys.stdout.flush()
-    os.execvp(args[0], args)
+    return args
 
 
-if __name__ == "__main__":
-    main()
+def wait_inputs(node):
+    """Spin `node` until the camera TF and camera_info have arrived."""
+    got = {}
+
+    def on_tf(m):
+        for t in m.transforms:
+            if t.header.frame_id == "base_link" and t.child_frame_id == "camera_optical":
+                got["tf"] = t.transform
+
+    latched = QoSProfile(depth=10, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+    subs = [node.create_subscription(TFMessage, "/tf_static", on_tf, latched),
+            node.create_subscription(CameraInfo, "/camera/camera_info", lambda m: got.setdefault("info", m), 2)]
+    print("[start_vio] waiting for /tf_static base_link->camera_optical and /camera/camera_info ...", flush=True)
+    while rclpy.ok() and not ("tf" in got and "info" in got):
+        rclpy.spin_once(node, timeout_sec=0.5)
+    for sub in subs:
+        node.destroy_subscription(sub)
+    return got["tf"], got["info"]
+
+
+MAX_SPEED = 3.0   # m/s; faster than the robot can go = diverged
+
+
+class OvSupervisor(Node):
+    """Runs OpenVINS and restarts it when it diverges (estimated speed > MAX_SPEED) or exits. It diverges
+    after the sim teleports the robot back to the start between episodes (2026-11-04: z ran off to
+    -5000 m), and on a real robot a diverged filter needs a restart too. The robot stands still at the
+    start of every episode / until VIO is up (viplanner_control NAV_HOLD_STEPS), which the static init
+    needs. A restart also clears the elevation map: the new VIO starts a new odom frame."""
+
+    def __init__(self, args):
+        super().__init__("ov_supervisor")
+        from std_srvs.srv import Trigger
+        from nav_msgs.msg import Odometry
+        self.args, self.proc, self.bad, self.since, self.restart_at = args, None, False, 0.0, 0.0
+        self.Trigger = Trigger
+        self.clear_map = self.create_client(Trigger, "/elevation_mapping_cupy/clear_map")
+        self.create_subscription(Odometry, "/ov_msckf/odomimu", self.on_odom, 10)
+        self.create_timer(0.2, self.tick)
+
+    def on_odom(self, m):
+        if time.monotonic() - self.since < 3.0:
+            return   # late messages of the killed process would trigger another restart at once
+        v = m.twist.twist.linear
+        if (v.x * v.x + v.y * v.y + v.z * v.z) ** 0.5 > MAX_SPEED:
+            self.bad = True
+
+    def tick(self):
+        now = time.monotonic()
+        if self.proc is None:
+            if now >= self.restart_at:
+                self.bad, self.since = False, now
+                self.proc = subprocess.Popen(self.args)
+                print(f"[start_vio] OpenVINS started (pid {self.proc.pid})", flush=True)
+            return
+        if self.proc.poll() is None and not self.bad:
+            return
+        print(f"[start_vio] OpenVINS {'diverged' if self.bad else f'exited ({self.proc.returncode})'} -> restarting",
+              flush=True)
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+        self.proc, self.restart_at = None, now + 1.0
+        if self.clear_map.service_is_ready():
+            self.clear_map.call_async(self.Trigger.Request())

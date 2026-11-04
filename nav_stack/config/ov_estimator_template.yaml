@@ -1,8 +1,9 @@
-# OpenVINS estimator config for the sim robot (route 1, 2026-11-04), from open_vins config/rs_d455
-# (commit 6948812): mono, exact sim calibration (no online calib), ZUPT on (the robot stands still at
-# the start and when it stops), tracking at the 25 Hz of /camera/gray, lower FAST threshold for the
-# plain sim surfaces. start_vio.py copies it next to the generated kalibr files.
 %YAML:1.0 # need to specify the file type at the top!
+# OpenVINS estimator config for the sim robot (route 1, 2026-11-04), from open_vins config/rs_d455
+# (commit 6948812): mono, exact sim calibration except the camera time offset (estimated online), ZUPT
+# needs the IMU chi2 test AND small disparity (zupt_chi2_multipler 0 = disparity only: with no features
+# it saw zero disparity and froze the velocity while walking), tracking at the 25 Hz of /camera/gray, lower FAST threshold for the
+# plain sim surfaces. start_vio.py copies it next to the generated kalibr files.
 
 verbosity: "INFO" # ALL, DEBUG, INFO, WARNING, ERROR, SILENT
 
@@ -13,7 +14,7 @@ max_cameras: 1 # how many cameras we have 1 = mono, 2 = stereo, >2 = binocular (
 
 calib_cam_extrinsics: false # if the transform between camera and IMU should be optimized R_ItoC, p_CinI
 calib_cam_intrinsics: false # if camera intrinsics should be optimized (focal, center, distortion)
-calib_cam_timeoffset: false # if timeoffset between camera and IMU should be optimized
+calib_cam_timeoffset: true # if timeoffset between camera and IMU should be optimized
 calib_imu_intrinsics: false # if imu intrinsics should be calibrated (rotation and skew-scale matrix)
 calib_imu_g_sensitivity: false # if gyroscope gravity sensitivity (Tg) should be calibrated
 
@@ -32,7 +33,7 @@ feat_rep_aruco: "ANCHORED_MSCKF_INVERSE_DEPTH"
 # zero velocity update parameters we can use
 # we support either IMU-based or disparity detection.
 try_zupt: true
-zupt_chi2_multipler: 0 # set to 0 for only disp-based
+zupt_chi2_multipler: 1 # set to 0 for only disp-based
 zupt_max_velocity: 0.1
 zupt_noise_multiplier: 10
 zupt_max_disparity: 0.5 # set to 0 for only imu-based

@@ -16,9 +16,8 @@ in the base frame, plus white noise. Needs VIPLANNER_PHYSICS_HZ >= 200 to be usa
 (at the default 60 Hz it still publishes, with a warning).
 
 The ViPlanner camera is not attached to the robot: viplanner_control moves it every control step to
-the pose of the base read at the start of that step, and the next update renders it. So an image read
-after update k shows the base pose of step k-1 -- set_camera_time() records that time and images are
-stamped with it.
+the pose of the base read at the start of that step. An image read after update k shows the base pose
+of step k-2 -- set_camera_time() records the placement times and images are stamped accordingly.
 """
 import contextlib
 import math
@@ -82,20 +81,22 @@ class NavRosIO:
         self.height = None       # latest /elevation/height Image
         self._truth = []         # recent (t, pos, quat) ground truth, see record_truth()
         self._align = None       # VIO odom -> world: (R, t, yaw quat)
+        self._vio_after = 0.0    # ignore VIO estimates stamped before this (see reset_vio)
         self._haz = None         # hazard cells of the latest elevation map, see _update_hazards()
         node.create_subscription(Odometry, "/vio/odom", self._on_vio, 10)
         node.create_subscription(Image, "/elevation/height", lambda m: setattr(self, "height", m), 1)
 
         self.t = 0.0             # sim time [s], advanced by the PhysX step callback
-        self.cam_t = 0.0         # sim time of the pose the camera was last placed at
-        self._img_t = 0.0        # ... and of the frame that is rendered now
+        self._cam_times = []     # sim times of the last three camera placements
+        self._img_t = 0.0        # ... the one the frame read now shows (see set_camera_time)
         self._dt_phys = 1.0 / physics_hz
         self._decim = max(1, int(round(physics_hz / imu_hz)))
         if physics_hz < 200:
             print(f"[nav_io] WARNING: physics {physics_hz:.0f} Hz -> IMU {physics_hz / self._decim:.0f} Hz; "
                   "OpenVINS needs >= 200 Hz (set PHYSICS_HZ=500)")
         self._n_phys = 0
-        self._prev_v = None
+        self._prev_v = None      # base velocity at the last IMU message
+        self._w_sum, self._t_sum = np.zeros(3), 0.0   # body-rate integral / time since then
         self._rng = np.random.default_rng(seed)
         self._gyro_sd = gyro_noise * math.sqrt(physics_hz / self._decim)    # noise density -> per sample
         self._accel_sd = accel_noise * math.sqrt(physics_hz / self._decim)
@@ -143,13 +144,23 @@ class NavRosIO:
         except Exception:
             return
         v, w = vel[:3], vel[3:]
-        acc = (v - self._prev_v) / dt if self._prev_v is not None and dt > 0 else np.zeros(3)
-        self._prev_v = v
+        # Average over the samples since the last message, like a real IMU's anti-aliasing filter: the
+        # foot impacts are single-physics-step spikes, and sending one instantaneous value per message
+        # integrated to a velocity far from the truth (VIO drifted 8 m while the robot stood still).
+        # Mean acceleration = velocity change / time, so the integral matches the sim exactly.
+        self._w_sum = self._w_sum + _quat_rotate_inverse_wxyz(q, w) * dt
+        self._t_sum += dt
         if self._n_phys % self._decim:
             return
+        if self._prev_v is None or self._t_sum <= 0:
+            self._prev_v, self._w_sum, self._t_sum = v, np.zeros(3), 0.0
+            return
+        acc = (v - self._prev_v) / self._t_sum
+        w_body = self._w_sum / self._t_sum
+        self._prev_v, self._w_sum, self._t_sum = v, np.zeros(3), 0.0
         stamp = _stamp(self.t)
         self._clock_pub.publish(self._Clock(clock=stamp))
-        gyro = _quat_rotate_inverse_wxyz(q, w) + self._rng.normal(0.0, self._gyro_sd, 3)
+        gyro = w_body + self._rng.normal(0.0, self._gyro_sd, 3)
         f = _quat_rotate_inverse_wxyz(q, acc + np.array([0.0, 0.0, GRAVITY])) + self._rng.normal(0.0, self._accel_sd, 3)
         m = self._Imu()
         m.header.stamp, m.header.frame_id = stamp, "base_link"
@@ -159,8 +170,12 @@ class NavRosIO:
         self._imu_pub.publish(m)
 
     def set_camera_time(self):
-        """Call right after placing the camera: the frame rendered next shows this time's pose."""
-        self._img_t, self.cam_t = self.cam_t, self.t
+        """Call right after placing the camera each control step. An image read in that step shows the
+        pose placed TWO steps earlier: first assumed one, and OpenVINS' online calibration then put the
+        camera-IMU offset at -0.018..-0.021 s, one more control step (2026-11-04)."""
+        self._cam_times.append(self.t)
+        del self._cam_times[:-3]
+        self._img_t = self._cam_times[0]
 
     def publish_gray(self, rgba):
         g = (0.299 * rgba[..., 0] + 0.587 * rgba[..., 1] + 0.114 * rgba[..., 2]).astype(np.uint8)
@@ -184,6 +199,10 @@ class NavRosIO:
     def _on_vio(self, m):
         p, o = m.pose.pose.position, m.pose.pose.orientation
         t = m.header.stamp.sec + 1e-9 * m.header.stamp.nanosec
+        if t < self._vio_after:
+            return
+        if self.vio is not None and t - self.vio[0] > 2.0:
+            self._align = None   # a gap: OpenVINS was restarted, its odom frame starts over
         self.vio = (t, np.array([p.x, p.y, p.z]), np.array([o.w, o.x, o.y, o.z]))
         if self._align is None and self._truth:
             # VIO's odom frame is gravity-aligned with its origin / yaw wherever it initialised; tie it to
@@ -202,6 +221,15 @@ class NavRosIO:
         self._truth.append((self.t, np.asarray(pos, dtype=np.float64).copy(), np.asarray(quat_wxyz, dtype=np.float64).copy()))
         if len(self._truth) > 200:
             self._truth.pop(0)
+
+    def reset_vio(self):
+        """Forget the current VIO session (episode reset teleports the robot): estimates older than now
+        are ignored, and the next one re-aligns to the world."""
+        self.vio, self._align, self._vio_after = None, None, self.t + 1.0
+
+    def vio_live(self):
+        """VIO is initialised, aligned to the world and its last estimate is < 1 s old."""
+        return self.vio is not None and self._align is not None and self.t - self.vio[0] < 1.0
 
     def vio_world(self):
         """Latest VIO base pose in the world frame: (t, pos, quat wxyz), or None before it initialises."""

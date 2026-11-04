@@ -223,8 +223,14 @@
 - 用戶決定：高度圖用 elevation_mapping_cupy（`ros2` 分支，只支援 Jazzy）、VIO 用 OpenVINS **單目**、高度圖與 VIO **一起換**、
   場景紋理做成開關（`TEXTURE=1`）、實機型號未定先做模擬。細節見 history.md 11-04。
 - 新 Jazzy 容器（CUDA 12.8 + cupy + grid_map + elevation_mapping_cupy + OpenVINS）；用戶已同意新 topic：
-  `/clock`、`/imu/data`、`/camera/camera_info`、`/vio/odom`、`/elevation/height`（+ TF）。VIO 影像用既有 `/camera/rgb`。
-- 控制迴圈新開關 `POSE=vio`、`OBSTACLE=elevation`（aabbs 版保留做 A/B）。
+  `/clock`、`/imu/data`、`/camera/camera_info`、`/camera/depth`、`/vio/odom`、`/elevation/height`（+ TF）；VIO 影像另加 `/camera/gray`（用戶選）。
+- 已實作：`isaac_sim_bridge/nav_ros_io.py`（IMU/clock 由 PhysX 子步回呼、影像、VIO 對齊世界、高度圖障礙）；`nav_stack/`
+  （Dockerfile、`run_nav.sh`、`nav_bridge.py` 單一程序含 OpenVINS 監控重啟、轉點雲、轉接）；開關 `NAV=1`、`POSE=vio`、
+  `OBSTACLE=elevation`、`TEXTURE=1`（U 型場景紋理）。啟動：`NAV=1 PHYSICS_HZ=500 TEXTURE=1 ... ./run_stair_usd.sh` + `nav_stack/run_nav.sh`。
+- 實測：VIO（真值導引時）爬到第一段樓梯頂誤差 ~5 cm；POSE=vio 平地 36 s 漂 0.4 m，但樓梯上曾發散（調查中）。
+  高度圖方向正確、樓梯開放側被標成障礙。U 型場景外牆透明 → 相機看不到、高度圖也偵測不到（場景設定問題，待用戶決定）。
+- 修過的坑（細節 history.md 11-04）：IMU 要平均不能取瞬間值；靜態初始化要「站著→起步」；ZUPT 只看影像會誤判；
+  影像實際落後兩個控制步；大型 best-effort 深度影像收不到；DDS 參與者數量上限；cupy 14/torch CUDA 13 版本。
 
 ## 活躍問題
 | 問題 | 狀態 |

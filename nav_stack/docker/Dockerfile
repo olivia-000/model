@@ -1,6 +1,6 @@
 # Route 1 nav stack (user decision 2026-11-04): elevation_mapping_cupy (ros2 branch, Jazzy only) +
 # OpenVINS (monocular VIO). Separate container because the host has ROS 2 foxy and Isaac humble.
-# Based on elevation_mapping_cupy's docker/Dockerfile.x64; CUDA 12.8 for the RTX 5090, no torch
+# Based on elevation_mapping_cupy's docker/Dockerfile.x64; CUDA 12.8 for the RTX 5090
 # (only its optional traversability filter imports it).
 FROM nvidia/cuda:12.8.1-cudnn-devel-ubuntu24.04
 
@@ -26,6 +26,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # cupy 14 pulls numpy 2, but Jazzy (cv_bridge, ros2_numpy) is built against the system numpy 1.26
 RUN python3 -m pip install --no-cache-dir --break-system-packages "cupy-cuda12x<14" "numpy<2" simple-parsing
+# the node's traversability filter does need torch (use_chainer: false); cu128 wheels for the RTX 5090
+# (cu128 index only: with PyPI as an extra index pip took a newer CUDA 13 build, too new for driver 570)
+RUN python3 -m pip install --no-cache-dir --break-system-packages --index-url https://download.pytorch.org/whl/cu128 \
+      torch "numpy<2"
 
 # pinned sources (2026-11-04)
 WORKDIR /ws/src

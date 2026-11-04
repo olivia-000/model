@@ -878,6 +878,14 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # VIPLANNER_OBSTACLE=elevation: wall repulsion + edge safety from the elevation map, not the aabbs
     _OBST_ELEV = _NAV_STACK and _os_check.environ.get("VIPLANNER_OBSTACLE") == "elevation"
     NAV_GRAY_EVERY, NAV_DEPTH_EVERY = 2, 4   # control steps: 25 / 12.5 Hz sim time at CONTROL_HZ=50
+    # OpenVINS' static init needs the robot to stand still for its init window and then start moving
+    # (the jerk is the trigger). The robot turned on the spot from step 1, and OpenVINS initialised in
+    # mid-turn with gravity wrong (z ran off at ~2 g, 2026-11-04) -> stand still this long first, like a
+    # real robot standing after boot.
+    # A fixed hold at the start was not enough: OpenVINS often had no features yet by its end, and
+    # it cannot init while the robot keeps moving ("no accel jerk detected, platform moving too much").
+    NAV_HOLD_STEPS = 150   # 3 s
+    NAV_WAIT_MAX_STEPS = 2000   # give up waiting for VIO after this (pose falls back to the sim's)
     _nav_io = None
     _USE_M2F = _os_check.environ.get("VIPLANNER_M2F") == "1" or _M2F_ROS
     _m2f_url = _os_check.environ.get("VIPLANNER_M2F_URL") or "http://127.0.0.1:8765/seg"
@@ -1552,6 +1560,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         if episode > 1:
             print(f"[viplanner] --- episode {episode}: resetting dog to start pose {start_pos[0]} ---")
             dog_art.set_world_poses(start_pos, start_quat)
+            if _nav_io is not None:
+                _nav_io.reset_vio()   # the teleport wrecks the running VIO; wait for the restarted one
             dog_art.set_joint_positions(DEFAULT_ANGLES[None, :], joint_indices=_JOINT_IDX)
             dog_art.set_joint_position_targets(DEFAULT_ANGLES[None, :], joint_indices=_JOINT_IDX)
             dog_art.set_joint_velocities(np.zeros((1, 12), dtype=np.float32), joint_indices=_JOINT_IDX)
@@ -1748,6 +1758,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                         base_pos = base_pos.copy()
                         base_pos[2] -= _logic_z_off
                     base_quat = np.asarray(base_quat_arr)[0]  # wxyz
+                    # the sim's own pose, kept for the episode-end checks when POSE=vio replaces base_pos
+                    _true_base_pos, _true_base_quat = base_pos, base_quat
                     ang_vel_world = np.asarray(dog_art.get_angular_velocities())[0]
                     dof_pos = np.asarray(dog_art.get_joint_positions(joint_indices=_JOINT_IDX))[0]
                     dof_vel = np.asarray(dog_art.get_joint_velocities(joint_indices=_JOINT_IDX))[0]
@@ -1853,6 +1865,11 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
 
             base_ang_vel_body = quat_rotate_inverse_wxyz(base_quat, ang_vel_world) * ANG_VEL_SCALE
             projected_gravity = quat_rotate_inverse_wxyz(base_quat, np.array([0, 0, -1.0], dtype=np.float32))
+            if _nav_io is not None and step <= NAV_WAIT_MAX_STEPS and not _nav_io.vio_live():
+                # until VIO is up: stand NAV_HOLD_STEPS, turn on the spot 1 s, repeat (see NAV_HOLD_STEPS).
+                # Turning, not walking: in the U scene the spawn faces the invisible outer wall -- nothing to
+                # track out there, and walking ahead only pushed into that wall (2026-11-04)
+                vx, wz = (0.0, 0.0) if step % (NAV_HOLD_STEPS + 50) < NAV_HOLD_STEPS else (0.0, 0.6)
             commands_scaled = np.array([vx, 0.0, wz], dtype=np.float32) * COMMANDS_SCALE
             dof_pos_rel = dof_pos - DEFAULT_ANGLES
             dof_vel_scaled = dof_vel * DOF_VEL_SCALE
@@ -1967,7 +1984,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                         print(f"[viplanner] DIAG VIO error: xy={np.linalg.norm(_vw[1][:2] - _nav_raw_pos[:2]):.3f}m "
                               f"z={_vw[1][2] - _nav_raw_pos[2]:+.3f}m yaw={(_vyaw - _tyaw + 180) % 360 - 180:+.1f}deg "
                               f"age={_nav_io.t - _vw[0]:.2f}s (step={step})")
-                    if _POSE_VIO and _vw is not None:
+                    if _POSE_VIO and _vw is not None and _nav_io.vio_live():
                         # guidance from here on sees the estimate (same logic-height convention as above)
                         base_pos = np.asarray(_vw[1], dtype=np.float32)
                         if _logic_z_off:
@@ -3200,6 +3217,10 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                 wall_dist, wall_dx, wall_dy, _wall_box, _elev_drop = (_nav_io.nearest_hazard(
                     base_pos[0], base_pos[1], base_pos[2] - (GHOST_BASE_HEIGHT if _logic_z_off else ROBOT_STAND_HEIGHT)) if _nav_io is not None
                     else (1e9, 0.0, 0.0, None, False))
+                if step % 100 == 0:
+                    _aw = _nearest_wall(base_pos[0], base_pos[1], base_pos[2])
+                    print(f"[viplanner] DIAG hazard step={step} elevation: d={wall_dist:.2f} dir=({wall_dx:+.2f},{wall_dy:+.2f}) "
+                          f"drop={_elev_drop} | aabbs: d={_aw[0]:.2f} dir=({_aw[1]:+.2f},{_aw[2]:+.2f})")
             else:
                 wall_dist, wall_dx, wall_dy, _wall_box = _nearest_wall(base_pos[0], base_pos[1], base_pos[2])
             # push_body: world-frame away-from-wall vector (wall_dx,wall_dy), rotated into the body
@@ -3477,14 +3498,15 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             _z_matched = _STOP_ON_Z_MATCH and abs(base_pos[2] - goal_np[2]) < _Z_MATCH_THRESHOLD
             # fell off an open edge (Stair.usdc's 1F has no floor/wall past y=-2): nothing to recover,
             # don't burn the rest of max_steps free-falling
-            if base_pos[2] < -2.0:
+            # (judged on the sim's pose: falling out / over is the evaluation's call, not the robot's)
+            if _true_base_pos[2] < -2.0:
                 print(f"[viplanner] episode {episode}: FELL OUT of the scene at step {step} "
-                      f"(base z={base_pos[2]:.1f}), stuck on waypoint {wp_idx + 1}/{len(waypoints)}")
+                      f"(base z={_true_base_pos[2]:.1f}), stuck on waypoint {wp_idx + 1}/{len(waypoints)}")
                 break
             # Explicit user request ("它跌倒了"): tipped over on the stairs -- the policy can't get
             # back up, so end the episode instead of idling to max_steps. Body z-axis's world-z
             # component from the wxyz quaternion: 1 upright, 0 on its side (~0.34 = 70 deg tilt).
-            _qw, _qx, _qy, _qz = base_quat
+            _qw, _qx, _qy, _qz = _true_base_quat
             _body_up_z = 1.0 - 2.0 * (_qx * _qx + _qy * _qy)
             _tipped_steps = _tipped_steps + 1 if _body_up_z < 0.34 else 0
             if _tipped_steps >= 200:
