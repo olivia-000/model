@@ -24,7 +24,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libeigen3-dev libceres-dev libboost-all-dev libopencv-dev \
     && rm -rf /var/lib/apt/lists/*
 
-RUN python3 -m pip install --no-cache-dir --break-system-packages cupy-cuda12x simple-parsing
+# cupy 14 pulls numpy 2, but Jazzy (cv_bridge, ros2_numpy) is built against the system numpy 1.26
+RUN python3 -m pip install --no-cache-dir --break-system-packages "cupy-cuda12x<14" "numpy<2" simple-parsing
 
 # pinned sources (2026-11-04)
 WORKDIR /ws/src
@@ -35,9 +36,13 @@ RUN git clone -b ros2 https://github.com/leggedrobotics/elevation_mapping_cupy.g
     && git clone https://github.com/rpng/open_vins.git \
       && git -C open_vins checkout 69488123ed9362dd44b6f28e7f4680abbff1442b
 
+# Jazzy dropped the deprecated .h headers OpenVINS still includes
+RUN grep -rlE "(image_transport/image_transport|tf2_geometry_msgs/tf2_geometry_msgs|cv_bridge/cv_bridge)\.h\b" open_vins \
+      | xargs -r sed -i -E 's#(image_transport/image_transport|tf2_geometry_msgs/tf2_geometry_msgs|cv_bridge/cv_bridge)\.h([>"])#\1.hpp\2#g'
+
 WORKDIR /ws
-RUN . /opt/ros/jazzy/setup.sh && colcon build --symlink-install \
-      --cmake-args -DCMAKE_BUILD_TYPE=Release --packages-skip ov_eval 2>&1 | tail -40
+RUN . /opt/ros/jazzy/setup.sh && colcon build --symlink-install --event-handlers console_direct- \
+      --cmake-args -DCMAKE_BUILD_TYPE=Release --packages-skip ov_eval
 
 RUN echo "source /opt/ros/jazzy/setup.bash && source /ws/install/setup.bash" >> /etc/bash.bashrc
 ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp ROS_DOMAIN_ID=60
