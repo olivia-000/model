@@ -229,6 +229,10 @@
   `OBSTACLE=elevation`、`TEXTURE=1`（U 型場景紋理）。啟動：`NAV=1 PHYSICS_HZ=500 TEXTURE=1 ... ./run_stair_usd.sh` + `nav_stack/run_nav.sh`。
 - 實測：VIO（真值導引時）爬到第一段樓梯頂誤差 ~5 cm；POSE=vio 平地 36 s 漂 0.4 m，但樓梯上曾發散（調查中）。
   高度圖方向正確、樓梯開放側被標成障礙。U 型場景外牆透明 → 相機看不到、高度圖也偵測不到（場景設定問題，待用戶決定）。
+- 效能：nav 版一度卡到 9 fps，py-spy 查到 47% 時間在 rclpy 檢查 Image.data 的 bytes → 改 `array('B')`；物理改 200 Hz、影像降頻 → ~20 fps。
+- U 型出生點改成面向建築物（`DOG_START_YAW_DEG=180`）。外牆紋理試過後**依用戶要求改回透明**（TEXTURE=1 也透明）。
+- **暫停路線一（用戶 11-04）**：換回 aabbs 版（不帶 NAV/POSE/OBSTACLE），之後再回來。上次全程 VIO 導航（test15，20 fps）未跑完。
+  回來時：`NAV=1 POSE=vio OBSTACLE=elevation PHYSICS_HZ=200 TEXTURE=1` + `nav_stack/run_nav.sh`；外牆透明時出生點附近 VIO 容易漂。
 - 修過的坑（細節 history.md 11-04）：IMU 要平均不能取瞬間值；靜態初始化要「站著→起步」；ZUPT 只看影像會誤判；
   影像實際落後兩個控制步；大型 best-effort 深度影像收不到；DDS 參與者數量上限；cupy 14/torch CUDA 13 版本。
 
