@@ -1512,15 +1512,16 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         # Keep only the four visualization topics the user needs for debugging: RGB, depth,
         # segmentation, and the route + point-cloud view. Everything else is disabled to keep
         # RViz responsive and avoid flooding the control loop with unnecessary ROS messages.
-        pc_pub = None  # user 2026-11-03: no point cloud for now, only segmentation + depth in rviz
+        # user 2026-11-04: point cloud + route back, depth view off (2026-11-03 had seg + depth only)
+        pc_pub = pc_node.create_publisher(PointCloud2, "/go2/points", 1)
         sem_pub = pc_node.create_publisher(Image, "/go2/semantic_view", 1)
         sem_truth_pub = None
         sem_extra_pub = None
         from visualization_msgs.msg import Marker as _RouteMarkerMsg
-        depth_pub = pc_node.create_publisher(Image, "/go2/depth_view", 1)
-        route_pub = None  # (route markers off too -- same request)
+        depth_pub = None
+        route_pub = pc_node.create_publisher(_RouteMarkerMsg, "/go2/route", 10)
         _chase_pub = None
-        print("[viplanner] RViz view restricted to: /go2/semantic_view, /go2/depth_view")
+        print("[viplanner] RViz view restricted to: /go2/points, /go2/semantic_view, /go2/route")
         # M2F=ros hook restored (user 2026-11-03: "通行政策沒有接進來" -- the debug-view trim above had
         # dropped it, so ViPlanner got ground-truth semantics and the policy never applied). /camera/depth
         # and /viplanner/waypoints are only published for other consumers, so they stay off here.
@@ -3052,10 +3053,27 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                             # current one (thick); every 5th is also kept as a thin line (last 40), as in the png.
                             _fc = (1.0, max(0.0, 1.0 - float(fear_val)), 0.1, 1.0)
                             route_pub.publish(_route_marker("plan_now", 0, 4, 0.05, rgba=_fc, points=pts))
-                            # Keep only the live route + goal markers; the verbose AABB / waypoint overlay is turned off
-                            # to keep RViz responsive while still showing the actual navigation path.
+                            if _route_tick % 5 == 0:
+                                route_pub.publish(_route_marker(
+                                    "plan_history", (_route_tick // 5) % 40, 4, 0.015, rgba=_fc[:3] + (0.7,), points=pts))
                             route_pub.publish(_route_marker(
                                 "planning_goal", 0, 2, 0.18, rgba=(0.3, 0.5, 1.0, 1.0), pos=planning_goal))
+                            # stairs / walls top-view outline, start, goal (user 2026-11-04: back after the 11-03 trim
+                            # dropped it); static, re-sent now and then for a late-started rviz
+                            if _route_tick % 10 == 0:
+                                route_pub.publish(_route_marker("start", 0, 2, 0.25, rgba=(1.0, 1.0, 1.0, 1.0), pos=start_pos[0]))
+                                for _wi, _w in enumerate(waypoints):
+                                    route_pub.publish(_route_marker("waypoints", _wi, 2, 0.35, rgba=(1.0, 0.0, 0.0, 1.0), pos=_w))
+                                for _ns, _cids, _col in (("scene_walls", (SEG_ID_WALL, SEG_ID_RAILING), (0.6, 0.6, 0.6, 0.8)),
+                                                         ("scene_stairs", (SEG_ID_STAIRS,), (0.2, 0.8, 0.3, 0.8))):
+                                    _seg = []
+                                    for (_x0, _x1, _y0, _y1, _z0, _z1, _cid) in aabbs:
+                                        if _cid in _cids:  # footprint rectangle at the box's top face
+                                            _c4 = [(_x0, _y0, _z1), (_x1, _y0, _z1), (_x1, _y1, _z1), (_x0, _y1, _z1)]
+                                            for _k in range(4):
+                                                _seg += [_c4[_k], _c4[(_k + 1) % 4]]
+                                    for _ci in range(0, len(_seg), 800):
+                                        route_pub.publish(_route_marker(_ns, _ci // 800, 5, 0.02, rgba=_col, points=_seg[_ci:_ci + 800]))
                             _route_tick += 1
                         except Exception as e:
                             print("[viplanner] WARNING: route marker publish failed:", repr(e))
