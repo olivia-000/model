@@ -896,8 +896,13 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     if _M2F_ROS:
         from viplanner.config.viplanner_sem_meta import VIPLANNER_SEM_META as _VIP_META
         _m2f_ros["id_color"] = np.zeros((256, 3), dtype=np.uint8)  # unknown IDs -> black ("static")
+        # obstacle classes (top loss): only pixels the policy turned INTO one of these count as denied --
+        # a "relabel" to floor changes pixels too but must not get a fake wall (2026-11-04)
+        _m2f_ros["is_obstacle"] = np.zeros(256, dtype=bool)
+        _top_loss = max(_d["loss"] for _d in _VIP_META)
         for _i, _d in enumerate(_VIP_META):
             _m2f_ros["id_color"][_i] = _d["color"]
+            _m2f_ros["is_obstacle"][_i] = _d["loss"] >= _top_loss
 
     def _m2f_segment_ros(fallback):
         """Publish the camera frame on /camera/rgb and wait for its /segmentation/filtered (ViPlanner
@@ -948,7 +953,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             _m2f_ros["denied_frac"] = 0.0
             _m2f_ros["denied_mask"] = None
             if _r is not None:
-                _m2f_ros["denied_mask"] = np.frombuffer(_r.data, dtype=np.uint8).reshape(_h, _r.step)[:, :_w] != _ids
+                _m2f_ros["denied_mask"] = ((np.frombuffer(_r.data, dtype=np.uint8).reshape(_h, _r.step)[:, :_w] != _ids)
+                                           & _m2f_ros["is_obstacle"][_ids])
                 _m2f_ros["denied_frac"] = float(_m2f_ros["denied_mask"].mean())
             _m2f_stat["ok"] += 1
             _m2f_stat["ms"] += (_time.time() - _t0) * 1000.0

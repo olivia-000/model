@@ -2,9 +2,11 @@
 
 Pixels of classes the policy forbids are relabelled as an obstacle class (policy key "deny_as",
 default "static" = black; every obstacle class has the top cost, OBSTACLE_LOSS) so ViPlanner plans
-around them.
+around them. "relabel" maps classes to any other class (user 2026-11-04: {"terrain": "floor"} so grass
+the policy allows is walked like floor, cost 0, instead of only "allowed at cost 1.0"); deny wins.
     /segmentation/raw       sensor_msgs/Image mono8   (in)  ViPlanner class IDs (m2f_worker.py)
-    /traversability/policy  std_msgs/String           (in)  JSON {"deny": [...], "allow": [...], "deny_as": "wall"}
+    /traversability/policy  std_msgs/String           (in)  JSON {"deny": [...], "allow": [...], "deny_as": "wall",
+                                                                  "relabel": {"terrain": "floor"}}
     /segmentation/filtered  sensor_msgs/Image mono8   (out) same header as the input
 The policy keys are described in policy.yaml, which is loaded at start-up; each policy message
 replaces the whole current policy.
@@ -56,11 +58,19 @@ class TraversabilityFilter(Node):
         if deny_as not in VIP_ID:
             self.get_logger().warn(f"unknown deny_as class {deny_as!r}, using static")
             deny_as = "static"
+        relabel = policy.get("relabel") or {}
+        bad = {k: v for k, v in relabel.items() if k not in VIP_ID or v not in VIP_ID}
+        if bad:
+            self.get_logger().warn(f"unknown relabel classes ignored: {bad}")
+        relabel = {k: v for k, v in relabel.items() if k not in bad and k not in deny}
         lut = np.arange(256, dtype=np.uint8)
+        for name, to in relabel.items():
+            lut[VIP_ID[name]] = VIP_ID[to]
         for name in deny:
             lut[VIP_ID[name]] = VIP_ID[deny_as]
         self.lut = lut
-        self.get_logger().info(f"policy: deny {sorted(deny) or 'nothing'} -> {deny_as}")
+        self.get_logger().info(f"policy: deny {sorted(deny) or 'nothing'} -> {deny_as}"
+                               + (f", relabel {relabel}" if relabel else ""))
 
     def on_policy(self, msg):
         try:

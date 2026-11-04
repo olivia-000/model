@@ -4,6 +4,8 @@
 #   deny_as: obstacle class to relabel them as (default static = black). All obstacle classes share the
 #            top cost (OBSTACLE_LOSS 2.0); "wall" is the one this project's models saw in training
 #   allow: optional; if given, every ground class NOT listed here also becomes "static"
+#   relabel: optional {class: class}, e.g. {terrain: floor} -- walk allowed grass like floor (cost 0,
+#            not terrain's 1.0); a class also in deny stays denied
 # At run time /traversability/policy (std_msgs/String, JSON with the same keys) replaces it, e.g.
 #   ros2 topic pub -t 3 /traversability/policy std_msgs/String "{data: '{\"deny\": [\"stairs\"]}'}"
 deny: [terrain]   # grass: Mask2Former "grass-merged" -> ViPlanner "terrain" (2026-11-03 grass-step test)
