@@ -30,7 +30,7 @@
 - **備份**：`~/Desktop/viplanner2_backups/viplanner2_2026-10-28.tar.gz`（3.3 GB；含程式碼、notes、models、cost map、aabbs.json、cloud.ply；
   排除 `training_data/*/depth`、`*/semantics`、`percep_debug_down`）。
 - **git init**：commit `495db46`、tag `v2026-10-28`（只收程式碼/設定/notes，大檔見 `.gitignore`）。之後改動可用 `git diff v2026-10-28`。
-- **2026-12-17**：整理 11-05 之後所有改動（程式、notes、sim_launch、結果 txt）commit 後推到 `origin/viplanner`（`.log` 不進 git）。
+- **2026-12-17**：整理 11-05 之後所有改動（程式、notes、sim_launch、結果 txt）commit 後推到 `origin/viplanner`（`.log` 不進 git）；模型/權重/meshes/場景/log 另壓成 `archives/*.tar.xz.part*`（95 MB 分片，約 2.7 GB，還原方式見 `archives/README.md`）。
 - 方向討論（細節在 history.md 10-28）：aabbs 是模擬真值、實機不可用；用戶希望靠視覺語意自主導航，傾向減少場景專屬手寫規則。
 - **WVN 第 1 步完成**：`viplanner_control.py` 加 `VIPLANNER_SAVE_WVN=1`（`run_stair_usd.sh`：`SAVE_WVN=1 [WVN_DIR=名稱]`），
   每 replan tick 存 `ep###/frame_#####.npz`（rgb/depth/sem/sem_truth/相機位姿/traj_cam/traj_world/fear），每步存 `ep###/state.npz`
