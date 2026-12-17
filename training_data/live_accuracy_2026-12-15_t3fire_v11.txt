@@ -1,0 +1,23 @@
+[2026-12-15 10:44:40] live accuracy vs ground truth (2009 s, ground-truth background ignored, groups as m2f_compare.py)
+  Swin-S query+depth ICP+geom uphr  2100 frames  pixel acc  66.6%  mIoU  53.7%  IoU stairs  23.6%  IoU walkable  83.4%  IoU obstacle  54.2%
+      ground truth -> predicted    stairs  walkable  obstacle
+      stairs                        24.1%      1.1%     74.7%
+      walkable                       2.7%     85.6%     11.7%
+      obstacle                       0.8%      0.4%     98.8%
+      per class: class acc  61.3%  class mIoU  39.7%  floor 83.4%  stairs 23.6%  wall 51.9%  pole 0.0%
+      floor     -> floor 86%, wall 10%, stairs 3%, furniture 1%
+      stairs    -> wall 59%, stairs 24%, furniture 11%, person 2%
+      wall      -> wall 92%, furniture 5%, dynamic 1%, stairs 1%
+      pole      -> wall 90%, furniture 7%, dynamic 2%, door 1%
+  -                                0 frames  pixel acc   0.0%  mIoU   0.0%  IoU stairs   0.0%  IoU walkable   0.0%  IoU obstacle   0.0%
+      ground truth -> predicted    stairs  walkable  obstacle
+      stairs                         0.0%      0.0%      0.0%
+      walkable                       0.0%      0.0%      0.0%
+      obstacle                       0.0%      0.0%      0.0%
+      per class: class acc   0.0%  class mIoU   0.0%  
+  -                                0 frames  pixel acc   0.0%  mIoU   0.0%  IoU stairs   0.0%  IoU walkable   0.0%  IoU obstacle   0.0%
+      ground truth -> predicted    stairs  walkable  obstacle
+      stairs                         0.0%      0.0%      0.0%
+      walkable                       0.0%      0.0%      0.0%
+      obstacle                       0.0%      0.0%      0.0%
+      per class: class acc   0.0%  class mIoU   0.0%  

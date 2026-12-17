@@ -8,7 +8,7 @@ TD=/home/itri/Desktop/viplanner2/training_data
 OUT=$TD/ghost_logs/$NAME; LOG=/home/itri/isaac-sim-docker/launch_ghost_${NAME}.log
 while docker ps -q -f name=^isaac-sim$ | grep -q .; do sleep 60; done
 mkdir -p "$OUT"
-cd /home/itri/isaac-sim-docker
+cd /home/itri/Desktop/viplanner2/sim_launch
 GHOST=1 GHOST_LOG="$NAME" nohup ./run_stair_usd.sh > "$LOG" 2>&1 &
 echo "[ghost] started $(date), log $LOG"
 # up to 26000 steps per episode; give each ~25 min before giving up

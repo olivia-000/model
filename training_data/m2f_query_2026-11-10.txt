@@ -1,0 +1,67 @@
+Using a slow image processor as `use_fast` is unset and a slow processor was saved with this model. `use_fast=True` will be the default behavior in v4.52, even if the model was saved with a slow processor. This will result in minor differences in outputs. You'll still be able to use a slow processor with `use_fast=False`.
+  image_processor = cls(**image_processor_dict)
+GPU: NVIDIA GeForce RTX 5090
+set ushape_rgb_test: 423 images 640x360
+
+=== facebook/mask2former-swin-large-coco-panoptic [semantic, input default]  (peak GPU memory 0.98 GiB)
+  [ushape_rgb_test] pixel acc 78.4%  mIoU 56.4%  IoU stairs 46.5%  IoU walkable 80.1%  IoU obstacle 42.5%
+  [ushape_rgb_test] flicker 7.23%  flip-flop 2.16%  ghost 0.00%  fixed 0.00% broke 0.00%  | flicker by group (share of pixels): stairs 14.19% (8%)  walkable 4.36% (58%)  obstacle 10.55% (34%)
+  [ushape_rgb_test] 423 images: mean 35.9 ms  median 35.9  p95 46.8  (~27.8 Hz)  total 15.2 s
+  [ushape_rgb_test] ground truth -> predicted     stairs  walkable  obstacle
+  [ushape_rgb_test]   stairs                     46.7%      5.2%     48.1%
+  [ushape_rgb_test]   walkable                    0.1%     81.5%     18.4%
+  [ushape_rgb_test]   obstacle                    0.0%      2.4%     97.6%
+
+=== facebook/mask2former-swin-large-coco-panoptic [query alpha 0.5 emb, input default]  (peak GPU memory 0.98 GiB)
+  [ushape_rgb_test] pixel acc 78.1%  mIoU 56.5%  IoU stairs 48.1%  IoU walkable 79.4%  IoU obstacle 42.1%
+  [ushape_rgb_test] flicker 4.38%  flip-flop 0.74%  ghost 0.00%  fixed 1.32% broke 1.58%  | flicker by group (share of pixels): stairs 10.71% (8%)  walkable 2.68% (58%)  obstacle 5.80% (34%)
+  [ushape_rgb_test] 423 images: mean 41.2 ms  median 42.3  p95 54.4  (~24.3 Hz)  total 17.4 s
+  [ushape_rgb_test] ground truth -> predicted     stairs  walkable  obstacle
+  [ushape_rgb_test]   stairs                     48.3%      4.9%     46.8%
+  [ushape_rgb_test]   walkable                    0.1%     80.7%     19.2%
+  [ushape_rgb_test]   obstacle                    0.0%      2.3%     97.7%
+
+=== facebook/mask2former-swin-large-coco-panoptic [query alpha 0.5 index, input default]  (peak GPU memory 0.98 GiB)
+  [ushape_rgb_test] pixel acc 77.7%  mIoU 56.3%  IoU stairs 48.4%  IoU walkable 78.8%  IoU obstacle 41.8%
+  [ushape_rgb_test] flicker 4.81%  flip-flop 1.03%  ghost 0.00%  fixed 0.99% broke 1.61%  | flicker by group (share of pixels): stairs 8.62% (8%)  walkable 3.29% (57%)  obstacle 6.45% (35%)
+  [ushape_rgb_test] 423 images: mean 40.1 ms  median 41.2  p95 53.3  (~24.9 Hz)  total 17.0 s
+  [ushape_rgb_test] ground truth -> predicted     stairs  walkable  obstacle
+  [ushape_rgb_test]   stairs                     48.6%      5.0%     46.4%
+  [ushape_rgb_test]   walkable                    0.1%     80.1%     19.8%
+  [ushape_rgb_test]   obstacle                    0.0%      2.3%     97.7%
+
+=== facebook/mask2former-swin-large-coco-panoptic [query alpha 0.5 emb+sim0.8, input default]  (peak GPU memory 0.98 GiB)
+  [ushape_rgb_test] pixel acc 78.4%  mIoU 57.0%  IoU stairs 48.9%  IoU walkable 79.6%  IoU obstacle 42.5%
+  [ushape_rgb_test] flicker 4.89%  flip-flop 1.04%  ghost 0.00%  fixed 1.14% broke 1.09%  | flicker by group (share of pixels): stairs 10.20% (8%)  walkable 3.05% (58%)  obstacle 6.77% (34%)
+  [ushape_rgb_test] 423 images: mean 43.3 ms  median 43.9  p95 57.7  (~23.1 Hz)  total 18.3 s
+  [ushape_rgb_test] ground truth -> predicted     stairs  walkable  obstacle
+  [ushape_rgb_test]   stairs                     49.1%      5.0%     45.9%
+  [ushape_rgb_test]   walkable                    0.1%     81.0%     18.9%
+  [ushape_rgb_test]   obstacle                    0.0%      2.4%     97.6%
+
+=== facebook/mask2former-swin-large-coco-panoptic [query alpha 0.3 emb, input default]  (peak GPU memory 0.98 GiB)
+  [ushape_rgb_test] pixel acc 77.9%  mIoU 55.5%  IoU stairs 44.8%  IoU walkable 79.9%  IoU obstacle 41.8%
+  [ushape_rgb_test] flicker 4.35%  flip-flop 1.40%  ghost 0.00%  fixed 1.65% broke 2.15%  | flicker by group (share of pixels): stairs 7.22% (7%)  walkable 3.11% (58%)  obstacle 5.82% (35%)
+  [ushape_rgb_test] 423 images: mean 41.8 ms  median 42.5  p95 55.0  (~23.9 Hz)  total 17.7 s
+  [ushape_rgb_test] ground truth -> predicted     stairs  walkable  obstacle
+  [ushape_rgb_test]   stairs                     44.9%      4.7%     50.4%
+  [ushape_rgb_test]   walkable                    0.1%     81.2%     18.7%
+  [ushape_rgb_test]   obstacle                    0.0%      2.3%     97.7%
+
+=== facebook/mask2former-swin-large-coco-panoptic [query alpha 0.3 index, input default]  (peak GPU memory 0.98 GiB)
+  [ushape_rgb_test] pixel acc 78.3%  mIoU 56.7%  IoU stairs 48.0%  IoU walkable 79.7%  IoU obstacle 42.3%
+  [ushape_rgb_test] flicker 5.58%  flip-flop 2.20%  ghost 0.00%  fixed 1.74% broke 1.80%  | flicker by group (share of pixels): stairs 10.50% (8%)  walkable 3.58% (58%)  obstacle 7.82% (34%)
+  [ushape_rgb_test] 423 images: mean 40.2 ms  median 40.3  p95 52.6  (~24.9 Hz)  total 17.0 s
+  [ushape_rgb_test] ground truth -> predicted     stairs  walkable  obstacle
+  [ushape_rgb_test]   stairs                     48.2%      4.8%     47.1%
+  [ushape_rgb_test]   walkable                    0.1%     81.1%     18.8%
+  [ushape_rgb_test]   obstacle                    0.0%      2.3%     97.7%
+
+=== facebook/mask2former-swin-large-coco-panoptic [query alpha 0.3 emb+sim0.8, input default]  (peak GPU memory 0.98 GiB)
+  [ushape_rgb_test] pixel acc 78.3%  mIoU 56.5%  IoU stairs 47.1%  IoU walkable 79.9%  IoU obstacle 42.4%
+  [ushape_rgb_test] flicker 4.69%  flip-flop 0.95%  ghost 0.00%  fixed 1.38% broke 1.42%  | flicker by group (share of pixels): stairs 9.32% (8%)  walkable 2.95% (58%)  obstacle 6.60% (34%)
+  [ushape_rgb_test] 423 images: mean 42.5 ms  median 43.7  p95 54.7  (~23.5 Hz)  total 18.0 s
+  [ushape_rgb_test] ground truth -> predicted     stairs  walkable  obstacle
+  [ushape_rgb_test]   stairs                     47.3%      5.0%     47.7%
+  [ushape_rgb_test]   walkable                    0.1%     81.3%     18.6%
+  [ushape_rgb_test]   obstacle                    0.0%      2.3%     97.7%

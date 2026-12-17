@@ -26,3 +26,14 @@ __pycache__/
 nav_stack/logs/
 nav_stack/docker/build.log
 policy_filter.log
+training_data/tools/m2f_worker.log
+training_data/tools/m2f_worker_s.log
+training_data/tools/m2f_bridge_s.log
+training_data/tools/seg_overlay_view.log
+training_data/tools/seg_live_accuracy.log
+training_data/tools/m2f_worker_t.log
+training_data/tools/m2f_bridge_t.log
+training_data/tools/traversability_filter.log
+# Raw run logs and ad-hoc backups (results worth keeping go in *.txt)
+*.log
+*.bak_*

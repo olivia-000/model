@@ -1,0 +1,20 @@
+=== facebook/mask2former-swin-large-coco-panoptic [temporal alpha 0.5, input default]  (peak GPU memory 0.98 GiB)
+  [growin_rgb_test] pixel acc 95.3%  mIoU 78.3%  IoU stairs 78.2%  IoU walkable 61.5%  IoU obstacle 95.2%  flicker 1.24%
+  [growin_rgb_test] 617 images: mean 38.1 ms  median 37.7  p95 48.8  (~26.3 Hz)  total 23.5 s
+  [ushape_rgb_test] pixel acc 78.4%  mIoU 55.7%  IoU stairs 44.1%  IoU walkable 80.8%  IoU obstacle 42.4%  flicker 4.25%
+  [ushape_rgb_test] 423 images: mean 38.0 ms  median 37.9  p95 48.8  (~26.3 Hz)  total 16.1 s
+=== facebook/mask2former-swin-large-coco-panoptic [temporal alpha 0.5, input 640x352]  (peak GPU memory 1.06 GiB)
+  [growin_rgb_test] pixel acc 95.4%  mIoU 79.4%  IoU stairs 78.0%  IoU walkable 64.8%  IoU obstacle 95.2%  flicker 1.28%
+  [growin_rgb_test] 617 images: mean 47.8 ms  median 49.2  p95 56.7  (~20.9 Hz)  total 29.5 s
+  [ushape_rgb_test] pixel acc 75.6%  mIoU 55.1%  IoU stairs 50.3%  IoU walkable 75.4%  IoU obstacle 39.5%  flicker 4.87%
+  [ushape_rgb_test] 423 images: mean 47.8 ms  median 49.5  p95 55.7  (~20.9 Hz)  total 20.2 s
+=== facebook/mask2former-swin-large-coco-panoptic [temporal alpha 0.5, input 960x544]  (peak GPU memory 1.38 GiB)
+  [growin_rgb_test] pixel acc 95.1%  mIoU 77.6%  IoU stairs 76.4%  IoU walkable 61.4%  IoU obstacle 94.9%  flicker 1.74%
+  [growin_rgb_test] 617 images: mean 97.6 ms  median 98.9  p95 106.1  (~10.3 Hz)  total 60.2 s
+  [ushape_rgb_test] pixel acc 76.8%  mIoU 54.8%  IoU stairs 45.6%  IoU walkable 78.0%  IoU obstacle 41.0%  flicker 6.15%
+  [ushape_rgb_test] 423 images: mean 97.1 ms  median 98.2  p95 105.1  (~10.3 Hz)  total 41.1 s
+=== facebook/mask2former-swin-large-coco-panoptic [temporal alpha 0.5, input 1280x704]  (peak GPU memory 1.80 GiB)
+  [growin_rgb_test] pixel acc 94.3%  mIoU 74.5%  IoU stairs 71.3%  IoU walkable 58.0%  IoU obstacle 94.2%  flicker 2.06%
+  [growin_rgb_test] 617 images: mean 161.8 ms  median 162.3  p95 171.5  (~6.2 Hz)  total 99.8 s
+  [ushape_rgb_test] pixel acc 75.2%  mIoU 52.7%  IoU stairs 42.6%  IoU walkable 76.4%  IoU obstacle 39.2%  flicker 5.82%
+  [ushape_rgb_test] 423 images: mean 162.7 ms  median 163.0  p95 174.0  (~6.1 Hz)  total 68.8 s

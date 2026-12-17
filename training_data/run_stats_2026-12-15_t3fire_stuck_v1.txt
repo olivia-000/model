@@ -1,0 +1,8 @@
+[2026-12-15 13:34:56] launch_t3fire_go2_stuck_2026-12-15.log
+  finished episodes 3: reached 1 (33%), FELL 0, STUCK 2, stopped 0, other 0
+  reached: steps mean 4375 median 4375 (min 4375, max 4375); true distance to the goal at the end mean 0.52 m (max 0.52)
+  leg odometry vs truth (every 100 steps): xy mean 0.14 m, per-episode max mean 0.18 / worst 0.25 m, at the end mean 0.14 m; |z| per-episode max mean 0.08 / worst 0.09 m
+  ep  outcome   steps  waypoints  true dist  xy mean / max / end   |z| max
+    1 STUCK       4000   1/4                  0.20 / 0.25 / 0.25      0.09
+    2 REACHED     4375   4/4       0.52 m     0.10 / 0.14 / 0.05      0.09
+    3 STUCK       3800   1/4                  0.11 / 0.16 / 0.11      0.06

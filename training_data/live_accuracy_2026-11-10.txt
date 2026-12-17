@@ -1,0 +1,33 @@
+[2026-11-11 01:49:06] live accuracy vs ground truth (31196 s, ground-truth background ignored, groups as m2f_compare.py)
+  Swin-L                       73200 frames  pixel acc  82.5%  mIoU  69.2%  IoU stairs  69.5%  IoU walkable  66.0%  IoU obstacle  72.1%
+      ground truth -> predicted    stairs  walkable  obstacle
+      stairs                        72.8%      1.5%     25.7%
+      walkable                       6.0%     70.4%     23.7%
+      obstacle                       2.4%      1.0%     96.6%
+      per class: class acc  74.4%  class mIoU  24.2%  floor 64.5%  stairs 69.5%  wall 66.9%  fence 20.8%  pole 0.0%  traffic_sign 0.0%  static 0.5%  furniture 0.6%  door 19.4%  ceiling 0.0%
+      floor     -> floor 68%, wall 11%, furniture 8%, stairs 6%
+      stairs    -> stairs 73%, wall 16%, static 3%, furniture 3%
+      wall      -> wall 85%, sky 4%, static 3%, vegetation 2%
+      fence     -> fence 37%, stairs 23%, wall 21%, static 12%
+      pole      -> wall 69%, furniture 14%, static 6%, fence 5%
+      traffic_sign -> wall 57%, door 18%, static 12%, furniture 8%
+      static    -> wall 84%, static 7%, floor 3%, furniture 2%
+      furniture -> wall 47%, vehicle 19%, dynamic 14%, static 8%
+      door      -> wall 66%, door 22%, static 5%, stairs 3%
+      ceiling   -> door 31%, furniture 27%, wall 25%, static 13%
+  Swin-S                       73200 frames  pixel acc  79.6%  mIoU  63.1%  IoU stairs  68.2%  IoU walkable  53.1%  IoU obstacle  68.1%
+      ground truth -> predicted    stairs  walkable  obstacle
+      stairs                        71.5%      1.0%     27.5%
+      walkable                       4.6%     55.0%     40.4%
+      obstacle                       3.0%      0.4%     96.7%
+      per class: class acc  69.6%  class mIoU  20.2%  floor 53.1%  stairs 68.2%  wall 61.1%  fence 17.2%  pole 0.0%  traffic_sign 0.0%  static 0.3%  furniture 1.0%  door 1.5%  ceiling 0.1%
+      floor     -> floor 55%, wall 24%, static 8%, stairs 5%
+      stairs    -> stairs 71%, wall 13%, static 7%, building 3%
+      wall      -> wall 80%, static 9%, sky 5%, stairs 2%
+      fence     -> stairs 29%, fence 29%, wall 21%, static 13%
+      pole      -> wall 47%, static 24%, stairs 13%, furniture 11%
+      traffic_sign -> wall 66%, static 13%, door 8%, furniture 5%
+      static    -> wall 76%, static 8%, floor 5%, dynamic 4%
+      furniture -> wall 55%, vehicle 13%, static 11%, dynamic 7%
+      door      -> wall 82%, static 7%, stairs 4%, dynamic 2%
+      ceiling   -> wall 53%, door 21%, static 15%, fence 5%

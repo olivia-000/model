@@ -143,14 +143,62 @@ def depth_from_aabbs(W: int, H: int, cam_pos, cam_quat, aabbs, hfov_deg: float =
     return (t_hit + 1e-3).reshape(H, W).astype(np.float32)
 
 
+_BOX_INDEX = {}
+_INDEX_CELL = 0.5   # m
+
+
+def _box_index(aabbs):
+    """3D grid over the boxes: per cell, the indices of the boxes overlapping it (ascending, -1 padded).
+    Cached per aabbs list (the control loop passes the same list every frame)."""
+    key = (id(aabbs), len(aabbs))
+    hit = _BOX_INDEX.get(key)
+    if hit is not None and hit[0] is aabbs:
+        return hit[1]
+    b = np.asarray([a[:6] for a in aabbs], dtype=np.float64)
+    cid = np.asarray([a[6] for a in aabbs], dtype=np.int64)
+    org = b[:, [0, 2, 4]].min(axis=0)
+    i0 = np.floor((b[:, [0, 2, 4]] - org) / _INDEX_CELL).astype(np.int64)
+    i1 = np.floor((b[:, [1, 3, 5]] - org) / _INDEX_CELL).astype(np.int64)
+    n = i1.max(axis=0) + 1
+    cells = [[] for _ in range(int(n[0] * n[1] * n[2]))]
+    for k in range(len(b)):
+        for ix in range(i0[k, 0], i1[k, 0] + 1):
+            for iy in range(i0[k, 1], i1[k, 1] + 1):
+                for iz in range(i0[k, 2], i1[k, 2] + 1):
+                    cells[(ix * n[1] + iy) * n[2] + iz].append(k)
+    width = max(1, max(len(c) for c in cells))
+    table = np.full((len(cells), width), -1, dtype=np.int32)
+    for c, ks in enumerate(cells):
+        table[c, :len(ks)] = ks
+    idx = (org, n, table, np.vstack([b, np.full((1, 6), np.nan)]).astype(np.float32), cid)
+    _BOX_INDEX.clear()
+    _BOX_INDEX[key] = (aabbs, idx)
+    return idx
+
+
 def classify_world_points(world_xyz: np.ndarray, aabbs) -> np.ndarray:
     x, y, z = world_xyz[..., 0], world_xyz[..., 1], world_xyz[..., 2]
     finite = np.isfinite(x) & np.isfinite(y) & np.isfinite(z)
     class_ids = np.zeros(world_xyz.shape[:2], dtype=np.int64)
 
-    for xmin, xmax, ymin, ymax, zmin, zmax, cid in aabbs:
-        mask = finite & (x >= xmin) & (x <= xmax) & (y >= ymin) & (y <= ymax) & (z >= zmin) & (z <= zmax)
-        class_ids[mask] = cid
+    # Each point against only the boxes of its grid cell, all points at once; the last box in list order that
+    # contains a point wins, as before (one box after another over every pixel ran at ~4 fps with the T3
+    # building's ~2500 boxes, 2026-12-08; few large numpy calls also keep the ROS threads from stalling it).
+    if len(aabbs) and finite.any():
+        org, n, table, bounds, cid = _box_index(aabbs)
+        fi = np.flatnonzero(finite.reshape(-1))
+        p = world_xyz.reshape(-1, 3)[fi]
+        ii = np.floor((p - org) / _INDEX_CELL).astype(np.int64)
+        ok = np.all((ii >= 0) & (ii < n), axis=1)
+        fi, p, ii = fi[ok], p[ok].astype(np.float32), ii[ok]
+        cand = table[(ii[:, 0] * n[1] + ii[:, 1]) * n[2] + ii[:, 2]]   # (P, K) box indices, -1 = none
+        bb = bounds[cand]                                          # (P, K, 6); -1 -> the NaN row, never inside
+        inside = ((p[:, None, 0] >= bb[..., 0]) & (p[:, None, 0] <= bb[..., 1])
+                  & (p[:, None, 1] >= bb[..., 2]) & (p[:, None, 1] <= bb[..., 3])
+                  & (p[:, None, 2] >= bb[..., 4]) & (p[:, None, 2] <= bb[..., 5]))
+        last = np.where(inside, cand, -1).max(axis=1)
+        got = last >= 0
+        class_ids.reshape(-1)[fi[got]] = cid[last[got]]
 
     unmatched_ground = finite & (class_ids == 0) & (z < 0.05)
     class_ids[unmatched_ground] = SEG_ID_FLOOR

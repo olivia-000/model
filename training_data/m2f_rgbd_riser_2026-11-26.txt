@@ -1,0 +1,126 @@
+##### --every 1
+GPU: NVIDIA GeForce RTX 5090
+set growin_proprio_test: 1188 images 640x360
+
+=== facebook/mask2former-swin-small-coco-panoptic [rgbd alpha 0.5 icp:uph, input default]  (peak GPU memory 0.43 GiB)
+  [growin_proprio_test] pixel acc 93.9%  mAcc 78.1%  mIoU 73.8%  IoU stairs 74.7%  IoU walkable 53.2%  IoU obstacle 93.5%
+  [growin_proprio_test] flicker 1.71%  flip-flop 0.29%  ghost 2.10%  fixed 1.53% broke 0.28%  | flicker by group (share of pixels): stairs 7.92% (10%)  walkable 8.40% (3%)  obstacle 0.78% (87%)
+  [growin_proprio_test] rgbd: ICP accepted 94% of 1185 pairs, 11 ms | geometry 64 ms, changed to floor/stairs 1.04% / to obstacle 0.00% of pixels
+  [growin_proprio_test] 1188 images: mean 114.3 ms  median 111.1  p95 164.6  (~8.7 Hz)  total 135.8 s
+  [growin_proprio_test] ground truth -> predicted     stairs  walkable  obstacle
+  [growin_proprio_test]   stairs                     80.7%      0.3%     19.0%
+  [growin_proprio_test]   walkable                    8.5%     54.4%     37.1%
+  [growin_proprio_test]   obstacle                    0.8%      0.1%     99.1%
+
+=== facebook/mask2former-swin-small-coco-panoptic [rgbd alpha 0.5 icp:uphr, input default]  (peak GPU memory 0.43 GiB)
+  [growin_proprio_test] pixel acc 95.0%  mAcc 81.2%  mIoU 76.5%  IoU stairs 81.5%  IoU walkable 53.2%  IoU obstacle 94.9%
+  [growin_proprio_test] flicker 1.78%  flip-flop 0.40%  ghost 3.45%  fixed 2.79% broke 0.46%  | flicker by group (share of pixels): stairs 6.92% (11%)  walkable 8.40% (3%)  obstacle 0.88% (86%)
+  [growin_proprio_test] rgbd: ICP accepted 94% of 1185 pairs, 11 ms | geometry 76 ms, changed to floor/stairs 2.44% / to obstacle 0.00% of pixels
+  [growin_proprio_test] 1188 images: mean 127.6 ms  median 125.0  p95 184.5  (~7.8 Hz)  total 151.6 s
+  [growin_proprio_test] ground truth -> predicted     stairs  walkable  obstacle
+  [growin_proprio_test]   stairs                     90.4%      0.3%      9.4%
+  [growin_proprio_test]   walkable                   10.8%     54.4%     34.8%
+  [growin_proprio_test]   obstacle                    1.1%      0.1%     98.8%
+
+=== facebook/mask2former-swin-small-coco-panoptic [rgbd alpha 0.5 none:uphr, input default]  (peak GPU memory 0.42 GiB)
+  [growin_proprio_test] pixel acc 94.8%  mAcc 80.2%  mIoU 75.5%  IoU stairs 80.3%  IoU walkable 51.4%  IoU obstacle 94.7%
+  [growin_proprio_test] flicker 2.02%  flip-flop 0.58%  ghost 0.00%  fixed 2.35% broke 0.24%  | flicker by group (share of pixels): stairs 7.90% (11%)  walkable 12.58% (3%)  obstacle 0.91% (86%)
+  [growin_proprio_test] rgbd: ICP accepted nan% of 0 pairs, nan ms | geometry 73 ms, changed to floor/stairs 2.44% / to obstacle 0.00% of pixels
+  [growin_proprio_test] 1188 images: mean 103.5 ms  median 100.7  p95 153.7  (~9.7 Hz)  total 122.9 s
+  [growin_proprio_test] ground truth -> predicted     stairs  walkable  obstacle
+  [growin_proprio_test]   stairs                     89.1%      0.3%     10.5%
+  [growin_proprio_test]   walkable                   11.9%     52.5%     35.6%
+  [growin_proprio_test]   obstacle                    1.0%      0.1%     98.9%
+
+=== facebook/mask2former-swin-small-coco-panoptic [query+rgbd alpha 0.5 icp:uph|emb+sim0.8, input default]  (peak GPU memory 0.43 GiB)
+  [growin_proprio_test] pixel acc 94.1%  mAcc 78.4%  mIoU 74.3%  IoU stairs 75.6%  IoU walkable 53.6%  IoU obstacle 93.6%
+  [growin_proprio_test] flicker 1.51%  flip-flop 0.24%  ghost 2.18%  fixed 1.68% broke 0.30%  | flicker by group (share of pixels): stairs 6.86% (10%)  walkable 7.52% (3%)  obstacle 0.70% (87%)
+  [growin_proprio_test] rgbd: ICP accepted 94% of 1185 pairs, 11 ms | geometry 62 ms, changed to floor/stairs 1.09% / to obstacle 0.00% of pixels
+  [growin_proprio_test] 1188 images: mean 116.2 ms  median 112.5  p95 171.9  (~8.6 Hz)  total 138.0 s
+  [growin_proprio_test] ground truth -> predicted     stairs  walkable  obstacle
+  [growin_proprio_test]   stairs                     81.4%      0.3%     18.3%
+  [growin_proprio_test]   walkable                    8.0%     54.7%     37.3%
+  [growin_proprio_test]   obstacle                    0.8%      0.1%     99.1%
+
+=== facebook/mask2former-swin-small-coco-panoptic [query+rgbd alpha 0.5 icp:uphr|emb+sim0.8, input default]  (peak GPU memory 0.43 GiB)
+  [growin_proprio_test] pixel acc 95.1%  mAcc 81.3%  mIoU 76.7%  IoU stairs 81.7%  IoU walkable 53.6%  IoU obstacle 94.9%
+  [growin_proprio_test] flicker 1.70%  flip-flop 0.38%  ghost 3.52%  fixed 2.86% broke 0.50%  | flicker by group (share of pixels): stairs 6.63% (11%)  walkable 7.52% (3%)  obstacle 0.86% (86%)
+  [growin_proprio_test] rgbd: ICP accepted 94% of 1185 pairs, 11 ms | geometry 72 ms, changed to floor/stairs 2.41% / to obstacle 0.00% of pixels
+  [growin_proprio_test] 1188 images: mean 126.6 ms  median 124.2  p95 186.2  (~7.9 Hz)  total 150.3 s
+  [growin_proprio_test] ground truth -> predicted     stairs  walkable  obstacle
+  [growin_proprio_test]   stairs                     90.4%      0.3%      9.3%
+  [growin_proprio_test]   walkable                   10.3%     54.7%     34.9%
+  [growin_proprio_test]   obstacle                    1.1%      0.1%     98.8%
+
+=== facebook/mask2former-swin-small-coco-panoptic [query+rgbd alpha 0.5 none:uphr|emb+sim0.8, input default]  (peak GPU memory 0.42 GiB)
+  [growin_proprio_test] pixel acc 94.9%  mAcc 80.7%  mIoU 76.3%  IoU stairs 81.1%  IoU walkable 53.0%  IoU obstacle 94.7%
+  [growin_proprio_test] flicker 1.75%  flip-flop 0.45%  ghost 0.00%  fixed 2.54% broke 0.32%  | flicker by group (share of pixels): stairs 6.86% (11%)  walkable 8.63% (3%)  obstacle 0.87% (86%)
+  [growin_proprio_test] rgbd: ICP accepted nan% of 0 pairs, nan ms | geometry 78 ms, changed to floor/stairs 2.41% / to obstacle 0.00% of pixels
+  [growin_proprio_test] 1188 images: mean 113.5 ms  median 109.5  p95 168.6  (~8.8 Hz)  total 134.8 s
+  [growin_proprio_test] ground truth -> predicted     stairs  walkable  obstacle
+  [growin_proprio_test]   stairs                     89.1%      0.3%     10.6%
+  [growin_proprio_test]   walkable                    9.6%     54.1%     36.3%
+  [growin_proprio_test]   obstacle                    1.0%      0.1%     98.9%
+##### --every 6
+GPU: NVIDIA GeForce RTX 5090
+set growin_proprio_test: 198 images 640x360
+
+=== facebook/mask2former-swin-small-coco-panoptic [rgbd alpha 0.5 icp:uph, input default]  (peak GPU memory 0.43 GiB)
+  [growin_proprio_test] pixel acc 94.1%  mAcc 79.3%  mIoU 74.8%  IoU stairs 74.9%  IoU walkable 56.0%  IoU obstacle 93.6%
+  [growin_proprio_test] flicker 2.76%  flip-flop 0.58%  ghost 2.24%  fixed 1.47% broke 0.23%  | flicker by group (share of pixels): stairs 16.31% (8%)  walkable 14.46% (3%)  obstacle 1.18% (89%)
+  [growin_proprio_test] rgbd: ICP accepted 60% of 195 pairs, 10 ms | geometry 63 ms, changed to floor/stairs 1.28% / to obstacle 0.00% of pixels
+  [growin_proprio_test] 198 images: mean 107.7 ms  median 108.2  p95 153.8  (~9.3 Hz)  total 21.3 s
+  [growin_proprio_test] ground truth -> predicted     stairs  walkable  obstacle
+  [growin_proprio_test]   stairs                     80.8%      0.5%     18.6%
+  [growin_proprio_test]   walkable                    7.3%     58.0%     34.7%
+  [growin_proprio_test]   obstacle                    0.9%      0.2%     99.0%
+
+=== facebook/mask2former-swin-small-coco-panoptic [rgbd alpha 0.5 icp:uphr, input default]  (peak GPU memory 0.43 GiB)
+  [growin_proprio_test] pixel acc 95.0%  mAcc 81.7%  mIoU 76.9%  IoU stairs 80.1%  IoU walkable 56.0%  IoU obstacle 94.8%
+  [growin_proprio_test] flicker 2.39%  flip-flop 0.43%  ghost 2.78%  fixed 2.53% broke 0.41%  | flicker by group (share of pixels): stairs 12.50% (9%)  walkable 14.46% (3%)  obstacle 1.01% (88%)
+  [growin_proprio_test] rgbd: ICP accepted 60% of 195 pairs, 10 ms | geometry 72 ms, changed to floor/stairs 2.64% / to obstacle 0.00% of pixels
+  [growin_proprio_test] 198 images: mean 117.6 ms  median 117.4  p95 175.9  (~8.5 Hz)  total 23.3 s
+  [growin_proprio_test] ground truth -> predicted     stairs  walkable  obstacle
+  [growin_proprio_test]   stairs                     88.4%      0.5%     11.0%
+  [growin_proprio_test]   walkable                   10.1%     58.0%     31.9%
+  [growin_proprio_test]   obstacle                    1.1%      0.2%     98.7%
+
+=== facebook/mask2former-swin-small-coco-panoptic [rgbd alpha 0.5 none:uphr, input default]  (peak GPU memory 0.42 GiB)
+  [growin_proprio_test] pixel acc 95.0%  mAcc 81.7%  mIoU 77.1%  IoU stairs 80.7%  IoU walkable 56.0%  IoU obstacle 94.7%
+  [growin_proprio_test] flicker 2.31%  flip-flop 0.42%  ghost 0.00%  fixed 2.37% broke 0.21%  | flicker by group (share of pixels): stairs 12.80% (9%)  walkable 13.21% (3%)  obstacle 0.91% (88%)
+  [growin_proprio_test] rgbd: ICP accepted nan% of 0 pairs, nan ms | geometry 71 ms, changed to floor/stairs 2.64% / to obstacle 0.00% of pixels
+  [growin_proprio_test] 198 images: mean 101.4 ms  median 97.8  p95 153.0  (~9.9 Hz)  total 20.1 s
+  [growin_proprio_test] ground truth -> predicted     stairs  walkable  obstacle
+  [growin_proprio_test]   stairs                     88.6%      0.5%     10.9%
+  [growin_proprio_test]   walkable                    8.5%     57.8%     33.7%
+  [growin_proprio_test]   obstacle                    1.1%      0.1%     98.8%
+
+=== facebook/mask2former-swin-small-coco-panoptic [query+rgbd alpha 0.5 icp:uph|emb+sim0.8, input default]  (peak GPU memory 0.43 GiB)
+  [growin_proprio_test] pixel acc 94.2%  mAcc 79.5%  mIoU 75.2%  IoU stairs 75.5%  IoU walkable 56.3%  IoU obstacle 93.7%
+  [growin_proprio_test] flicker 2.61%  flip-flop 0.52%  ghost 2.24%  fixed 1.62% broke 0.26%  | flicker by group (share of pixels): stairs 15.24% (8%)  walkable 13.89% (3%)  obstacle 1.13% (89%)
+  [growin_proprio_test] rgbd: ICP accepted 60% of 195 pairs, 10 ms | geometry 62 ms, changed to floor/stairs 1.23% / to obstacle 0.00% of pixels
+  [growin_proprio_test] 198 images: mean 111.5 ms  median 110.5  p95 166.5  (~9.0 Hz)  total 22.1 s
+  [growin_proprio_test] ground truth -> predicted     stairs  walkable  obstacle
+  [growin_proprio_test]   stairs                     81.2%      0.6%     18.3%
+  [growin_proprio_test]   walkable                    6.8%     58.3%     34.9%
+  [growin_proprio_test]   obstacle                    0.8%      0.2%     99.0%
+
+=== facebook/mask2former-swin-small-coco-panoptic [query+rgbd alpha 0.5 icp:uphr|emb+sim0.8, input default]  (peak GPU memory 0.43 GiB)
+  [growin_proprio_test] pixel acc 95.0%  mAcc 81.8%  mIoU 77.2%  IoU stairs 80.3%  IoU walkable 56.3%  IoU obstacle 94.8%
+  [growin_proprio_test] flicker 2.36%  flip-flop 0.44%  ghost 2.76%  fixed 2.61% broke 0.44%  | flicker by group (share of pixels): stairs 12.29% (9%)  walkable 13.89% (3%)  obstacle 1.01% (88%)
+  [growin_proprio_test] rgbd: ICP accepted 60% of 195 pairs, 10 ms | geometry 75 ms, changed to floor/stairs 2.43% / to obstacle 0.00% of pixels
+  [growin_proprio_test] 198 images: mean 124.3 ms  median 121.5  p95 184.0  (~8.0 Hz)  total 24.6 s
+  [growin_proprio_test] ground truth -> predicted     stairs  walkable  obstacle
+  [growin_proprio_test]   stairs                     88.4%      0.6%     11.0%
+  [growin_proprio_test]   walkable                    9.6%     58.3%     32.1%
+  [growin_proprio_test]   obstacle                    1.1%      0.2%     98.8%
+
+=== facebook/mask2former-swin-small-coco-panoptic [query+rgbd alpha 0.5 none:uphr|emb+sim0.8, input default]  (peak GPU memory 0.42 GiB)
+  [growin_proprio_test] pixel acc 95.1%  mAcc 82.0%  mIoU 77.6%  IoU stairs 81.2%  IoU walkable 56.8%  IoU obstacle 94.7%
+  [growin_proprio_test] flicker 2.24%  flip-flop 0.42%  ghost 0.00%  fixed 2.49% broke 0.25%  | flicker by group (share of pixels): stairs 12.49% (9%)  walkable 12.06% (3%)  obstacle 0.91% (88%)
+  [growin_proprio_test] rgbd: ICP accepted nan% of 0 pairs, nan ms | geometry 78 ms, changed to floor/stairs 2.43% / to obstacle 0.00% of pixels
+  [growin_proprio_test] 198 images: mean 111.1 ms  median 106.9  p95 163.5  (~9.0 Hz)  total 22.0 s
+  [growin_proprio_test] ground truth -> predicted     stairs  walkable  obstacle
+  [growin_proprio_test]   stairs                     88.6%      0.5%     10.8%
+  [growin_proprio_test]   walkable                    7.6%     58.6%     33.8%
+  [growin_proprio_test]   obstacle                    1.1%      0.1%     98.8%

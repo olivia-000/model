@@ -11,6 +11,8 @@ the policy allows is walked like floor, cost 0, instead of only "allowed at cost
 The policy keys are described in policy.yaml, which is loaded at start-up; each policy message
 replaces the whole current policy.
 Runs with the host's system python3 + ROS2 foxy:  python3 semantic_traversability_filter.py [--policy policy.yaml]
+--in: another input topic (2026-11-11: /segmentation/gt, the sim's ground truth, so ViPlanner plans on the
+ground truth through the same policy while Mask2Former only runs for the views)
 """
 import argparse
 import array
@@ -37,12 +39,12 @@ STATIC_ID = VIP_ID["static"]
 
 
 class TraversabilityFilter(Node):
-    def __init__(self, policy):
+    def __init__(self, policy, in_topic="/segmentation/raw"):
         super().__init__("semantic_traversability_filter")
         self.lut = np.arange(256, dtype=np.uint8)
         self.set_policy(policy)
         self.pub = self.create_publisher(Image, "/segmentation/filtered", 1)
-        self.create_subscription(Image, "/segmentation/raw", self.on_seg, 1)
+        self.create_subscription(Image, in_topic, self.on_seg, 1)
         self.create_subscription(String, "/traversability/policy", self.on_policy, 10)
 
     def set_policy(self, policy):
@@ -100,11 +102,12 @@ class TraversabilityFilter(Node):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--policy", default=os.path.join(_HERE, "policy.yaml"))
+    ap.add_argument("--in", dest="in_topic", default="/segmentation/raw", help="segmentation topic to filter")
     args = ap.parse_args()
     with open(args.policy) as f:
         policy = yaml.safe_load(f) or {}
     rclpy.init()
-    node = TraversabilityFilter(policy)
+    node = TraversabilityFilter(policy, args.in_topic)
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:

@@ -1,0 +1,19 @@
+[2026-11-10 17:08:34] live accuracy vs ground truth (1727 s, ground-truth static/background ignored, groups as m2f_compare.py)
+  Swin-L                        4050 frames  pixel acc  88.8%  mIoU  78.9%  IoU stairs  75.5%  IoU walkable  78.3%  IoU obstacle  82.8%
+      ground truth -> predicted    stairs  walkable  obstacle
+      stairs                        80.1%      1.0%     18.9%
+      walkable                       4.6%     81.4%     14.0%
+      obstacle                       1.6%      1.2%     97.3%
+      floor     -> floor 77%, wall 6%, furniture 5%, stairs 5%
+      stairs    -> stairs 80%, wall 11%, furniture 3%, static 2%
+      wall      -> wall 86%, sky 4%, static 3%, vegetation 1%
+      fence     -> fence 37%, stairs 25%, wall 23%, static 8%
+  Swin-S                        4050 frames  pixel acc  85.9%  mIoU  73.6%  IoU stairs  75.1%  IoU walkable  67.3%  IoU obstacle  78.3%
+      ground truth -> predicted    stairs  walkable  obstacle
+      stairs                        78.8%      0.5%     20.7%
+      walkable                       2.9%     68.4%     28.7%
+      obstacle                       1.6%      0.4%     98.0%
+      floor     -> floor 68%, wall 13%, static 10%, furniture 3%
+      stairs    -> stairs 79%, wall 9%, static 6%, furniture 2%
+      wall      -> wall 84%, static 8%, sky 4%, stairs 1%
+      fence     -> fence 32%, stairs 28%, wall 22%, static 10%

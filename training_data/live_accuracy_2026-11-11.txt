@@ -1,0 +1,49 @@
+[2026-11-11 13:49:09] live accuracy vs ground truth (9672 s, ground-truth background ignored, groups as m2f_compare.py)
+  Swin-L                       23900 frames  pixel acc  86.2%  mIoU  74.5%  IoU stairs  75.3%  IoU walkable  70.5%  IoU obstacle  77.7%
+      ground truth -> predicted    stairs  walkable  obstacle
+      stairs                        79.0%      1.1%     19.9%
+      walkable                       7.3%     74.7%     17.9%
+      obstacle                       2.0%      1.1%     96.9%
+      per class: class acc  78.7%  class mIoU  26.3%  floor 69.3%  stairs 75.3%  wall 73.5%  fence 22.6%  pole 0.0%  traffic_sign 0.0%  static 0.5%  furniture 0.1%  door 21.3%  ceiling 0.0%
+      floor     -> floor 72%, stairs 7%, furniture 7%, wall 6%
+      stairs    -> stairs 79%, wall 10%, furniture 3%, static 3%
+      wall      -> wall 86%, sky 3%, static 3%, vegetation 2%
+      fence     -> fence 39%, wall 24%, stairs 18%, static 13%
+      pole      -> wall 68%, static 19%, stairs 6%, furniture 3%
+      traffic_sign -> wall 55%, door 21%, static 11%, furniture 6%
+      static    -> wall 86%, static 7%, floor 4%, furniture 2%
+      furniture -> wall 45%, vehicle 42%, static 5%, dynamic 3%
+      door      -> wall 63%, door 24%, static 6%, stairs 3%
+      ceiling   -> door 39%, furniture 25%, wall 21%, static 11%
+  Swin-S                       23899 frames  pixel acc  82.3%  mIoU  66.4%  IoU stairs  73.0%  IoU walkable  54.3%  IoU obstacle  71.8%
+      ground truth -> predicted    stairs  walkable  obstacle
+      stairs                        76.7%      0.7%     22.7%
+      walkable                       4.9%     55.8%     39.3%
+      obstacle                       2.9%      0.4%     96.7%
+      per class: class acc  72.3%  class mIoU  21.3%  floor 54.3%  stairs 73.0%  wall 63.5%  fence 19.1%  pole 0.0%  traffic_sign 0.0%  static 0.2%  furniture 0.4%  door 2.2%  ceiling 0.1%
+      floor     -> floor 56%, wall 24%, static 8%, stairs 5%
+      stairs    -> stairs 77%, wall 10%, static 7%, bench 2%
+      wall      -> wall 79%, static 10%, sky 4%, stairs 2%
+      fence     -> fence 35%, wall 25%, stairs 22%, static 12%
+      pole      -> wall 53%, static 22%, stairs 10%, building 9%
+      traffic_sign -> wall 67%, static 14%, door 8%, furniture 4%
+      static    -> wall 80%, static 7%, floor 5%, dynamic 4%
+      furniture -> wall 55%, vehicle 32%, static 5%, floor 4%
+      door      -> wall 81%, static 8%, stairs 3%, dynamic 3%
+      ceiling   -> wall 49%, door 23%, static 15%, fence 5%
+  Swin-S + pixel               23900 frames  pixel acc  80.2%  mIoU  58.8%  IoU stairs  72.7%  IoU walkable  31.9%  IoU obstacle  71.8%
+      ground truth -> predicted    stairs  walkable  obstacle
+      stairs                        80.8%      0.6%     18.6%
+      walkable                      19.5%     32.7%     47.8%
+      obstacle                       3.6%      0.3%     96.1%
+      per class: class acc  75.3%  class mIoU  19.3%  floor 31.9%  stairs 72.7%  wall 69.4%  fence 16.8%  pole 0.0%  traffic_sign 0.0%  static 0.0%  furniture 1.4%  door 1.1%  ceiling 0.0%
+      floor     -> wall 40%, floor 33%, stairs 20%, furniture 6%
+      stairs    -> stairs 81%, wall 11%, bench 4%, furniture 2%
+      wall      -> wall 92%, stairs 3%, sky 2%, furniture 1%
+      fence     -> wall 37%, stairs 32%, fence 24%, furniture 2%
+      pole      -> wall 87%, building 6%, stairs 4%, dynamic 2%
+      traffic_sign -> wall 75%, dynamic 10%, door 8%, stairs 3%
+      static    -> wall 84%, dynamic 10%, floor 3%, furniture 3%
+      furniture -> wall 43%, vehicle 36%, furniture 18%, dynamic 2%
+      door      -> wall 85%, dynamic 7%, stairs 5%, building 1%
+      ceiling   -> wall 73%, door 20%, fence 2%, building 1%

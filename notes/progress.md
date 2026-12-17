@@ -30,6 +30,7 @@
 - **備份**：`~/Desktop/viplanner2_backups/viplanner2_2026-10-28.tar.gz`（3.3 GB；含程式碼、notes、models、cost map、aabbs.json、cloud.ply；
   排除 `training_data/*/depth`、`*/semantics`、`percep_debug_down`）。
 - **git init**：commit `495db46`、tag `v2026-10-28`（只收程式碼/設定/notes，大檔見 `.gitignore`）。之後改動可用 `git diff v2026-10-28`。
+- **2026-12-17**：整理 11-05 之後所有改動（程式、notes、sim_launch、結果 txt）commit 後推到 `origin/viplanner`（`.log` 不進 git）。
 - 方向討論（細節在 history.md 10-28）：aabbs 是模擬真值、實機不可用；用戶希望靠視覺語意自主導航，傾向減少場景專屬手寫規則。
 - **WVN 第 1 步完成**：`viplanner_control.py` 加 `VIPLANNER_SAVE_WVN=1`（`run_stair_usd.sh`：`SAVE_WVN=1 [WVN_DIR=名稱]`），
   每 replan tick 存 `ep###/frame_#####.npz`（rgb/depth/sem/sem_truth/相機位姿/traj_cam/traj_world/fear），每步存 `ep###/state.npz`
@@ -157,20 +158,34 @@
   主機 foxy 的 ros2 指令**不要設 CYCLONEDDS_URI**（那份 xml 是 humble 用的，foxy 讀不懂）。
 - 新開關：`EDGE_GUARD=0`（關虛擬邊緣牆）、`GOAL=x,y,z|2f`（單次啟動改目標）；轉向死區依導引模式 full 5° / hybrid 10° / 其他 15°。
 - 目標點實驗（樓梯口、平台東側、樓梯南/北側、Stair B 底下）後**改回 2F 房間中央**；出生點面向建築物。
-- Mask2Former Swin-S vs Swin-L（`tools/m2f_compare.py`，結果 `training_data/m2f_compare_2026-11-04.txt`）：
-  三樓樓梯間 mIoU 70.8 vs 75.1%；U 型＋草地 49.1 vs 56.2%（可走地面認對 57 vs 79%）；5090 每張 20.5 vs 29.3 ms。維持用 Swin-L。
-  U 型測試集 `training_data/ushape_rgb_test/`（423 張，M2F=0 錄真值，GOAL=2f）。真值沒有草地類別，只能分三組比。
-- 現行指令：`SCENE=ushape ROBOT=growin GRASS=1 M2F=ros POLICY_WALL=1 GUIDANCE=hybrid CAM_TILT=20 MAX_STEPS=8000 CONTROL_HZ=50 ./run_stair_usd.sh`
-
+- Mask2Former Swin-S vs Swin-L（`tools/m2f_compare.py`，結果 `training_data/m2f_compare_2026-11-04.txt`）：三樓樓梯間 mIoU 70.8 vs 75.1%；U 型＋草地 49.1 vs 56.2%（可走地面認對 57 vs 79%）；5090 每張 20.5 vs 29.3 ms。維持用 Swin-L。U 型測試集 `training_data/ushape_rgb_test/`（423 張）。
+- 現行指令：`SCENE=ushape ROBOT=growin GRASS=1 MATERIALS=1 M2F=ros POLICY_WALL=1 GUIDANCE=hybrid CAM_TILT=20 MAX_STEPS=8000 CONTROL_HZ=50 ./run_stair_usd.sh`
+### 2026-11-05 — Mask2Former 分割加運動補償時間融合（`M2F_TEMPORAL=1` / `m2f_worker.py --temporal`）
+- 新增 `m2f_temporal.py`：DIS 光流把上一幀分數對齊後 `a·當前 + (1-a)·歷史`（a 依清晰度、對不齊的像素 a=1；細節 history.md）。
+- 離線（Swin-L，`m2f_compare.py --modes`，結果 `training_data/m2f_temporal_2026-11-05.txt`）：閃爍率（真值沒變但預測變了） U 型 8.57%（panoptic）→ 7.23%（semantic）→ **4.25%（融合）**，三樓樓梯間 2.13 → 1.65 → 1.25%；mIoU 56.2/56.4/55.7、75.1/78.2/78.3%；多 ~1 ms。實跑用戶覺得「沒什麼差」（只修整幀翻轉）。
+- 11-10 **Query 層平滑**（`QuerySmoothing`，worker `--query-smooth [--sim 0.8]` / `M2F_QUERY=1`）：query embedding 匈牙利配對前一幀，只平滑每個 query 的類別機率，
+  mask 用當幀、不用光流。離線 `m2f_query_2026-11-10.txt`：sim0.8 mIoU 57.0（最好）、樓梯 IoU 48.9、閃爍 4.89%、fixed 1.14 ≈ broke 1.09；尚未上即時模擬。
+- 11-19 Swin-S 四組重測（`m2f_smooth_compare_2026-11-19.txt`）：平滑都比 panoptic 預設準確率低（U 型 mIoU 49.1 → 41.7~42.9），只換到閃爍降低。rviz 改成四種平滑即時對照（`go2_seg_smooth_cmp.rviz`，worker 8772~8774）；**11-19 起 fire 場景、ViPlanner 吃 Swin-S query+像素**，`HIDE_GOALS`、鏡頭避牆、fire 的 Isaac 語意標籤（rviz `go2_fire_gt_sqp.rviz`，history.md）。
+- 11-10 **L/S 並排比較**（平滑全關，SCENE=stair_usd 三樓）：第二組 worker（Swin-S，port 8767）+ bridge `--out /segmentation/raw_s`；新節點 `seg_overlay_view.py`
+  → `/go2/seg_overlay_l`、`/go2/seg_overlay_s`（RGB + 半透明通行政策前 seg + 類別名），rviz `go2_seg_overlay_ls.rviz`。導航仍用 L。加真值疊圖 `/segmentation/gt` → `/go2/seg_overlay_gt`；`ISAAC_SEM=1` 改用 Isaac 內建語意相機（history.md）。**之後改成平滑比較**：8766 = Swin-S + query 平滑（餵 ViPlanner，畫在 _l 那格），8767 = Swin-S 原始，不跑 L。query+像素 FIR 可疊加（`--query-smooth --temporal`），離線閃爍最低但 U 型準確率略降（history.md）；之後改回 **8766 = Swin-L、8767 = Swin-S，都不平滑**（L 餵 ViPlanner），`MAX_STEPS=8000`（Flight4 欄杆旁會卡）；真值改 10 類細分、統計加逐類別 IoU（history.md）。即時準確率 `seg_live_accuracy.py`（對 /segmentation/gt，寫 `training_data/live_accuracy_<日期>.txt`）。
+- 11-11 **四格 rviz + ViPlanner 改吃真值**：filter `--in /segmentation/gt`（真值經通行政策 → ViPlanner）；新 worker 8768 = Swin-S + 像素 FIR → `/segmentation/raw_t` → `/go2/seg_overlay_t`；L、S、真值、S+像素四格只看用，統計三路寫 `live_accuracy_2026-11-11.txt`。隔夜 73200 幀（L/S 不平滑）：L acc 82.5% / mIoU 69.2% / class mIoU 24.2%，樓梯→障礙 25.7%（history.md）。 新場景 fire（用戶腳本 `isaac-sim-docker/home/fire.py` → `fire.usd`，兩層、旋轉梯+直梯），水泥材質+燈光+戶外地面；`SCENE=fire`（`home/open_scene_fire.py`）growin 從南門外 1 m 走進一樓大廳，第 1 趟 1091 步到達；上二樓卡旋轉階，樓梯改用戶尺寸（寬 0.96、深 0.275、高 0.1875，6+4+6）有隔牆 15/17 成功；隔牆改欄杆 5/5 成功。 **換回三樓，第四格改 Swin-S + 3D 體素累積**（`semantic_voxel_fusion.py` → `/segmentation/fused`，sim 新發 `/camera/pose`、`/camera/depth_sync`；history.md）。
+- 11-25 **深度幫 M2F 判語意**（`tools/rgbd_smoothing.py`）：C = 單幀幾何（IMU 姿態 + 腿部 FK 離地高度，只修水平面 `uph`）、A1 = 深度 ICP 對齊的時間平滑（不用 odom）。新錄 `growin_proprio_test`（含 proprio.npz）：mIoU 68.7（光流兩層）→ **74.3**、可走 IoU 38.7 → 53.6（結果 `m2f_rgbd_smooth_2026-11-25.txt`）。**11-25 起 fire 場景 ViPlanner 吃 Swin-S query + C + A1**（worker 8775 `--rgbd-geo uph --rgbd-icp`、bridge `--rgbd`、sim 新 `/camera/feet_height`，rviz `go2_fire_gt_rgbd.rviz`；history.md）；同日用戶要求改跑三層樓 `SCENE=stair_usd`（log `launch_3f_rgbd_input.log`）：14/14 到 3F，步數中位 2956（真值語意輸入 2867）；即時 1000 幀 mIoU 72.9（舊兩層）→ 76.1、閃爍 1.59 → 1.38%（`live_rgbd_3f_2026-11-25.txt`）。11-26 加踢面修正 `uphr`（最後幾階只看得到踢面），離線樓梯 IoU 75.6 → 81.7、mIoU 76.7，已上線（history.md）。
+- 12-04 **導航不用 AABB（進行中）**：新獨立節點 `isaac_sim_bridge/scene_perception_node.py`（樓梯地圖 + 局部高度格，ROS），`SCENE_SRC=perception GUIDANCE=perception`；12-08 平台走法比照 hybrid（預測下一段對準點）重跑中（舊版 8/34）；啟動檔搬到 `sim_launch/`；12-08 新場景 T3（`SCENE=t3`，預設只開場景＋導覽相機，`T3_DOG=1` 放狗，加 `M2F_ASYNC=1` 約 16 fps；狗從起點偏進鐵捲門、到不了 B 梯，待修）（history.md） 2026-12-09：場景目前用 T3_fire_training_building.usd（T3_TOUR=0 自由看）；go2＋腳步里程（LEG_XY_SCALE 1.08）走西門→U 梯→2F 走廊底，平台加 2 個隱形輔助點＋腳步里程空檔速度衰減（LEG_CARRY_TAU 0.15）後 3472 步到、最大漂移 0.32 m；攝影機視角眼高 1.2 m；RViz `t3_tour.rviz`＋`scenes/t3_tour_rviz.py` 顯示平面圖，路線邊走邊畫。 12-15：邊跑邊算準確率（run_live_stats.py＋seg_live_accuracy.py，T3 5/5、seg 像素 66.6%）；新場景 B14（`SCENE=b14`，usdz，導覽攝影機＋`rviz/b14_tour.rviz`）；T3 改開 `T3_fire_training_building 1.usd`（幾何與材質同舊檔，只改 prim 名，路線沿用）；腳步里程看偏差新增 `tools/odom_xyz_chart.py`（dx/dy/dz 對時間＋|xyz| 與平均；影子狗 `ODOM_GHOST=1`，預設關）；`STUCK_STEPS=N` 卡住（N 步內移動 <0.5 m）就重開一趟。 12-16 離線驗證「用前後幀 ViPlanner path 校正腳步里程比例」不成立：path 跟著狗走，比例估計一律收到 0（=沒動），不實作（history 12-16）。 12-16 T3 growin 31/31 到；B14 加 `B14_ROUTE=ring`（外面繞一圈＋內部正方形走廊一圈，`b14_ring_route.py`）。
+- 12-03 腳步里程計修 bug（離線驗證）：高度自鎖修好（擾動測試 +20~80 m → ≤0.36 m）、沒腳時沿用速度改 0.5 s 後歸零（up5 13.8 → 0.21 m）；J·q̇ 已實作但 sim 預設關（sim 關節速度讀值偏差大）；live 三層樓 100 趟 93% 到、高度暴衝 0 次（舊 3–4%）、0 跌倒，U 型 29 趟 28 到（12-04 停）；12-04 改跑 fire（`go2_odom_compare_fire.rviz`）；POSE=truth 對照 97%、步數中位 3003（legodom 91–94%、2994–3036）（history.md）；rviz 真值/估計疊圖 `go2_odom_compare*.rviz`
+- 11-06 參考 CARLAtoreal：解析度放大沒變好（維持 384²）；FIR / 前後向 flow / motion / texture gate 全做成選項實測，
+  **fixed≈broke，光流融合不會更準**（history.md）。worker 新增 `--history fir`、`--fb <px>`。
+  混淆分析：U 型樓梯 40% 被判成 wall/building（持續錯）；FIR 對樓梯淨正、IIR 淨負 → **現在跑 FIR**（history.md）。
+- 11-06 場景材質開關 `MATERIALS=1`（open_scene_stairs.py：樓梯混凝土、步道石板，只改外觀；history.md）。
+- 11-17 **四相機 3D 融合重訓 ViPlanner（進行中）**：sim `MULTICAM=1`（xacro 四相機、收集存四顆原始資料、影像延遲 3 步）、`tools/multicam_fusion.py` + `build_multicam_dataset.py`；smoke：融合深度好（6.5 cm），融合語意比前相機單幀差（前下相機 M2F 25%），語意改「前相機優先、融合補洞」；`training_data/collect_multicam_then_train.sh` 三場景各 15 趟收集→融合→從 v3 訓練 multicam_v1 已啟動；batch+平行化（fp16）與線上節點 `multicam_fusion_node.py` 完成，回放測試端到端 70 ms，用戶決定先不訓練，v3 直接吃線上四相機融合：87° 版 2/2 到 3F；改 D457+3×D435 彩色內參、加融合點雲 `/multicam/fused_cloud`（純 xyz）：9/10、4/5 到 3F，fire 20/21；FOV 已改回 xacro 87°；融合改吃腿部里程計位姿（MC_POSE=legodom，500 Hz）在 3F 跑，rviz 跟隨狗視角、藍色 planning_goal 球已在 go2_seg_overlay_ls.rviz 隱藏；第四格 3D 累積雜訊 = 11-11 起沒重開（混了各場景投票）+ `--hfov 78`（multicam 前相機 87°）→ 已用 `--hfov 87` 重開（舊 log `semantic_voxel_fusion_2026-11-11.log`）；新開關 `POSE=legodom`（ViPlanner 目標/路徑與導引也改用腿部里程計位置，姿態/渲染/跌倒判斷仍用真值，自動含 MC_POSE=legodom）：首跑 2 趟都卡二樓平台（y 少算 ~1 m）→ 找到原因 = 圓腳滾動，加 `FOOT_ROLL_RADIUS`（growin 4.8 cm）後水平 OK，但高度每層少算 ~0.1 m → 第四段頂導引誤判、走回下層；高度改用腳 mesh 最低點 + 踩穩 3 tick（`LEG_FOOT_MESHES`/`LEG_SETTLE_TICKS`）後 3/3 到 3F（2966/3072/3041 步，真實 dist 0.60/0.54/0.62；高度漂移 ≤0.04 m、水平 ≤0.16 m；第 4 趟卡二樓平台對牆，頂牆滑動/原地打滑時腿部里程計看不到，水平漂到 0.76 m，用戶要求重開；log `launch_3f_pose_legodom_contact.log`、重開後 `_contact2.log`：4/4 到 3F（3499/3421/3729/3000 步，真實 dist 0.75/0.77/0.08/0.55，水平漂移最大 0.57 m）→ 合計 7/8；第二輪再跑第 5、6 趟也到（6/6）、第三輪 `_contact3.log` 27/28（第 16 趟以外都到；第 16 趟卡第四段樓梯中段 ~6000 步到上限，水平漂移累積到 1.27 m、主要 x 方向，估計 x 跑出樓梯範圍 → 導引一直往樓梯中線拉；第 1 趟在第二段樓梯中段停 ~1500 步原因未查）→ 合計 36/38；第三輪最後長跑到第 182 趟 = 163/182（90%），19 趟失敗（18 趟到 8000 步上限、1 趟跌倒），原因未查；11-18 重開 `_contact4.log`，第四格 3D 累積也重開清空）；第四格雜訊：調嚴投票沒用（Swin-S 系統性錯被記住）→ 加 Swin-S 信心值，只在信心 <0.5 處用 3D 改寫（`--conf-in /segmentation/raw_s_conf --conf-thresh 0.5`），改錯 1.54% → 0.69%；11-18「一塊一塊黑掉」= Swin-S 的 static（沒標到）也在投票 → 加 `--static-abstain`（static 不投票、一律交給 3D），黑色 5.4 → 3.1%；用戶要求平滑化/累積不用 odom → **四相機融合改 `--instant --min-weight 1 --voxel 0.02 --max-radius 12 --fill 2`（同一瞬間、無記憶；深度改成前相機實量優先、重畫只補洞並修裂縫；11-18 起，ViPlanner 輸入變了、成功率待統計）**，第四格暫用 scratchpad 單幀版 c（比原圖差，見 history）；詳細說明 `notes/multicam_camera_fusion.md`（history.md）。
 ## 活躍問題
 | 問題 | 狀態 |
 |---|---|
 | 入口附近有時會有 ~10 秒的左右微調（繞到正確 y 位置對齊走廊）才真正踏進第一階，不是每次都直衝直入 | 不影響最終成功率，暫不處理，之後如果想更乾淨可以再調 |
 | waypoint 2 → 3（跨過 landing、進入 Stair B）這段偶爾會拖很久（20 個 episode 裡約 5 個明顯變慢，~2000-3600 步 vs 平常 300-500 步），但最後都有走完，不是卡死；推測是這個路口視覺較複雜，ViPlanner 自己的 fear 訊號偏保守導致放慢速度，不是像入口/landing 那樣的「導引被誤關掉」問題 | 未深入查，成功率不受影響，暫不處理 |
-| Isaac Gym 版（`play_stairs_viplanner.py`）路徑寫死 `"viplanner 2"`（多空格）指向不存在資料夾 | 未修，該版本已非主線，暫不處理 |
+| 腿部里程計：3F 213 趟的 16 趟逾時全都水平漂移 ≥0.47 m（多數 1–3 m），5 趟高度錯一層或發散（+29/+36 m）（12-02 盤點，history.md） | 待查 |
+| 腿部里程計 U 型 30 趟（12-02）：水平 0.42%、高度固定 +0.12 m；卡在平台時水平誤差線性漂到 4 m（疑似無踩地沿用速度）（history.md） | 待查 |
 | 狗跌倒（base z≈0.1）時 `run_walk` 不會偵測、會一直耗到 max_steps 才重置 | 未處理，收集資料時會浪費時間 |
 | PyTorch 必須在 `timeline.play()` 跑起來之後才能碰 CUDA，否則第一個 physics step 無聲卡死 | 已解決，`run_walk()` 的程式碼順序刻意维持，未來改動別打亂 |
-
 ## 下一步
 - **待用戶選：只加開 front_bottom 一台 / 4 台額外相機全開**，再測下樓（三樓場景、60 Hz 物理、50 Hz 步態）。
 - 俯仰角守衛誤判（樓梯上轉身）待修；growin 啟動卡死已修（10-21），再多重開幾次確認。
@@ -180,7 +195,7 @@
 - v8 資料：`stair_usd_leo` 50 趟 17883 筆（49 趟到 3F）；v8 10-13 18:19 訓完（30 epoch，best val 14.75，`TRAIN_ROBOT_WIDTH=0.54`，cost map 沿用 `stair_usd_geo/maps`）。
   `stair_usd_leo_partial32/`（27 GB，中斷的舊收集）未用，待用戶決定是否刪。
 - **growin 過夜測試（10-13~14，GUIDANCE=full、v3，204 趟）**：180 到 3F（88%，步數中位 3544）、19 趟卡到 26000 步上限、5 趟跌倒。卡住原因未查。
-- growin 相機範圍（xacro 0.52~6.0 m）是否套用，待用戶決定。
-- 深度語意加 RealSense 類雜訊評估；階段 3（局部高度圖取代 aabbs 導引）
+- growin 相機範圍（xacro 0.52~6.0 m）是否套用，待用戶決定。深度語意加 RealSense 類雜訊評估；階段 3（局部高度圖取代 aabbs 導引）
+- **2026-11-18 官方 ViPlanner 位置/目標流程已查證並記錄**（`notes/viplanner_official_pipeline.md`）：位置用 TF 向原廠狀態估測拿（官方沒有估測程式），目標 `/mp_waypoint`；改成官方 TF 流程的方案暫不實作（用戶：先別改）。
 - **（10-28 提出）** 檢查 `build_costmap.py` 是否把樓梯井空洞/平台邊緣標成高 cost（讓 ViPlanner 自己學避開落差）；
   評估 SAM3 vs Mask2Former 當語意來源（準確率用 aabbs 語意圖當標準答案，延遲在目標硬體量）。待用戶確認：可否接受 RGB-D、可否拿掉場景專屬導引規則。

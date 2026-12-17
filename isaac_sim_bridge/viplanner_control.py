@@ -10,7 +10,7 @@ World.step()'s own docstring warning against manual render=True stepping in an e
 context). Close enough for a live visual demo; not a numeric match to the training env.
 """
 
-#目標點在 /home/itri/isaac-sim-docker/home/open_scene_stair_usd.py 第 149~154 行的 waypoints 列表：
+#目標點在 /home/itri/Desktop/viplanner2/sim_launch/scenes/open_scene_stair_usd.py 第 149~154 行的 waypoints 列表：
 
 #      waypoints = [
 #         (3.4, FLIGHT_LEN + 1.25, LANDING_Z + 0.35),        # 1. 平台 1      (3.4, 4.49, 2.69)
@@ -35,7 +35,7 @@ context). Close enough for a live visual demo; not a numeric match to the traini
 
 # 改完要重新啟動 Isaac Sim 才會生效：
 
-# cd ~/isaac-sim-docker && ./run_stair_usd.sh
+# cd ~/Desktop/viplanner2/sim_launch && ./run_stair_usd.sh
 
 # 另外提醒兩件事：
 
@@ -269,9 +269,21 @@ GUIDANCE = _os_check.environ.get("VIPLANNER_GUIDANCE") or "full"
 # Still read from aabbs in this mode: wall / edge repulsion and the stall watchdog (safety net only).
 if GUIDANCE not in ("full", "planner_steer", "off", "perception", "hybrid"):
     raise ValueError(f"unknown VIPLANNER_GUIDANCE {GUIDANCE!r} (expected full / planner_steer / off / perception / hybrid)")
+# VIPLANNER_SCENE_SRC=perception (user 2026-12-04: "導航不用 aabb"): navigation never reads the scene's aabbs.
+# The stair map and a height grid run in their own process (scene_perception_node.py) over ROS: stairs
+# sub-goal from /perception/stairs, walls / drops from /perception/height. Navigation sees an empty aabb
+# list (no wall boxes, stair boxes, edge strips, centreline flights); the aabbs stay for what is not
+# navigation: ground-truth semantics, the chase camera, rviz outlines. Needs GUIDANCE=perception and M2F=ros.
+SCENE_SRC = _os_check.environ.get("VIPLANNER_SCENE_SRC") or "aabb"
+_SCENE_PERCEP = SCENE_SRC == "perception"
+if SCENE_SRC not in ("aabb", "perception"):
+    raise ValueError(f"unknown VIPLANNER_SCENE_SRC {SCENE_SRC!r} (expected aabb / perception)")
+if _SCENE_PERCEP and GUIDANCE != "perception":
+    raise ValueError("VIPLANNER_SCENE_SRC=perception needs VIPLANNER_GUIDANCE=perception")
 # Narrower yaw deadzone than the 15 deg default (user 2026-11-04): with "full" the robot settled ~13 deg off
 # the goal line, inside the deadzone, and walked a long curve instead of straight at the goal.
-YAW_DEADZONE_RAD = math.radians({"full": 5.0, "hybrid": 10.0}.get(GUIDANCE, 15.0))
+# SCENE_SRC=perception as hybrid (2026-12-08, user: "我希望它走得方式要跟aabb一樣")
+YAW_DEADZONE_RAD = math.radians({"full": 5.0, "hybrid": 10.0}.get("hybrid" if _SCENE_PERCEP else GUIDANCE, 15.0))
 CAMERA_FAR_CLIP = None                    # m; None keeps the camera prim's own far clipping distance
 # Extra cameras used ONLY to find stairs (GUIDANCE=perception); ViPlanner itself still sees the main
 # camera only. (name, local xyz, local rpy [rad, URDF order], horizontal FOV deg), 640 x 360 each.
@@ -280,8 +292,57 @@ EXTRA_CAMERAS = []
 # keeps its old built-in estimate)
 LEG_URDF = None
 LEG_TORQUE_LIMIT = 120.0   # N m, joint effort limit (growin URDF) -- the drive cannot push harder
+# m, the round foot's rolling radius for the leg odometry's horizontal position (POSE / MC_POSE=legodom):
+# a planted foot rolls, so the FK point (its centre) moves forward by r * its rotation; 0 = not modelled
+FOOT_ROLL_RADIUS = 0.0
+# leg-odometry height from the feet's lowest mesh point (None = the foot link origin) and the ticks a
+# foot must be planted before it corrects the height (see LegHeightOdometry)
+LEG_FOOT_MESHES, LEG_SETTLE_TICKS = None, 1
+# a foot counts as planted when it pushes the ground with more than this (N, from the joint torques) and moves
+# less than LEG_STILL_VEL (m/s) vertically; 200 / 0.2 = LegHeightOdometry's defaults (fitted on growin)
+LEG_CONTACT_FORCE, LEG_STILL_VEL = 200.0, 0.2
+# leg odometry from the joint velocities (2026-12-03): feet's velocities = J @ qdot (motor velocity) at the
+# contact point, base horizontal velocity = their median. Off by default in the sim: the articulation's
+# joint velocity reading is instantaneous (one physics substep) -- on loaded, truly still feet the base
+# vertical velocity from it was off by +0.07 m/s mean, 0.08-0.12 std, against 0.005 for the difference of
+# the foot positions (offline, legodom up6/down4). For the real robot's motor velocity, test before use.
+LEG_JVEL = _os_check.environ.get("VIPLANNER_LEG_JVEL", "0") == "1"
+# s, no foot planted: the last horizontal velocity is carried this long, then 0 (2026-12-03). Walking, the
+# gaps last <= 0.42 s (offline); carried for ever, a robot standing still ran off 13.8 m (up5) / 4 m
+# (U-shape). "inf" = the old carry
+LEG_CARRY_HOLD = float(_os_check.environ.get("VIPLANNER_LEG_CARRY_HOLD") or 0.5)
+# horizontal leg-odometry step x this (stride calibration; 1 = none). VIPLANNER_LEG_XY_SCALE overrides the per-robot value
+LEG_XY_SCALE = 1.0
+# s, no foot planted: the carried horizontal velocity also decays with this time constant (None = carried unchanged
+# until LEG_CARRY_HOLD, the old way)
+LEG_CARRY_TAU = None
 ROBOT_STAND_HEIGHT = 0.30               # m, base above the ground when standing
 ROBOT_HALF_LENGTH, ROBOT_HALF_WIDTH = 0.325, 0.14
+if ROBOT == "go2" and (_os_check.environ.get("VIPLANNER_POSE") == "legodom"
+                       or _os_check.environ.get("VIPLANNER_MC_POSE") == "legodom"
+                       or _os_check.environ.get("VIPLANNER_HEIGHT") == "odom"
+                       or _os_check.environ.get("VIPLANNER_LEGODOM_DUMP")):
+    # user 2026-12-09 ("狗換成 go2 然後一樣用腳步里程"): Go2's URDF for the leg odometry, only when it is asked
+    # for (other Go2 runs unchanged). fire_dog/go2_new/go2.urdf = fire_dog/go2.usd's legs (hip 0.1934 / 0.0465,
+    # thigh 0.0955, calf 0.213, foot 0.213, same joint names). Point feet: FOOT_ROLL_RADIUS / foot meshes not fitted.
+    LEG_URDF = "/home/isaacsim/fire_dog/go2_new/go2.urdf"
+    # Go2 (16 kg) planted feet push 25 / 71 / 117 N (p10/50/90): at 200 N no foot was ever planted. Offline on a
+    # 3F climb (training_data/legodom/go2_up1_ep1, 25 m, +9.3 m): 50 N / 0.1 m/s -> xy 0.09 m (max 0.33), z +0.19 m;
+    # 40 N 0.26 / +0.19, 80 N 0.54 / +0.26; the ball-foot roll (r 0.022) made xy worse (0.45-0.73), so 0.
+    LEG_CONTACT_FORCE, LEG_STILL_VEL = 50.0, 0.1
+    LEG_TORQUE_LIMIT = 45.4   # N m, Go2's knee motor (only used when the sim reports no joint effort)
+    # Go2's estimate runs a steady 0.92-0.93 of the true distance along the track (median per 100 steps, all four
+    # recordings: T3 flat walk t3fire_flat1, 3F climbs go2_up1 / go2_live1). In the T3 fire building it was 0.74 m
+    # short at the U stair (7.5 m in) and the dog circled at a wall (user 2026-12-09). x1.08 offline: flat 0.77 ->
+    # 0.15 m max, climbs 0.33 -> 0.46 / 0.33 -> 0.36 m max.
+    LEG_XY_SCALE = 1.08
+    # Its drift on stairs came from the gaps with no foot planted (stepping up: loaded feet fail the vertical-stillness
+    # check), 56-74 % planted in those 100-step windows: the carried velocity ran the estimate 20-50 % past the true
+    # path there. Decaying it (tau 0.15 s) offline, 7 recordings: mean max xy 0.49 -> 0.41 m, the T3 U-stair run
+    # t3fire_go2_v7 0.44 -> 0.29 m (flat t3fire_flat1 0.15 -> 0.26); none planted -> loaded feet 0.40 but T3 0.46,
+    # moving nothing in the gaps 0.83 (user 2026-12-09, landing-turn drift 0.8 m in run v8)
+    LEG_CARRY_TAU = 0.15
+LEG_XY_SCALE = float(_os_check.environ.get("VIPLANNER_LEG_XY_SCALE") or LEG_XY_SCALE)
 if ROBOT == "leo":
     GAIT_POLICY_CKPT = f"{VIPLANNER2_ROOT}/1013/leo/policy_3800.pt"  # moved into 1013/leo by the user (2026-10-13)
     LEG_URDF = f"{VIPLANNER2_ROOT}/1013/leo/urdf/leo_description.urdf"
@@ -316,6 +377,12 @@ elif ROBOT == "growin":
     #   - init_state.pos z 0.55, rewards.base_height_target 0.53
     GAIT_POLICY_CKPT = f"{VIPLANNER2_ROOT}/1013/growin_description/weight/policy_1001_111828_8940.pt"
     LEG_URDF = f"{VIPLANNER2_ROOT}/1013/growin_description/urdf/growin.urdf"
+    # fitted on the growin legodom recordings (up5/up6, 2026-11-17): planted feet's centres move ~15% of the
+    # base motion; r = 4.7-4.9 cm explains most of it, distance along travel 0.875 -> 0.997 of the truth
+    FOOT_ROLL_RADIUS = float(_os_check.environ.get("VIPLANNER_FOOT_ROLL_R") or 0.048)
+    # height: -0.61 / -1.34 m over 9 m up with the origin -> +0.05 / +0.18 m (offline, 2026-11-17)
+    LEG_FOOT_MESHES = [f"{VIPLANNER2_ROOT}/1013/growin_description/meshes/{_l}_foot.STL" for _l in ("FL", "FR", "RL", "RR")]
+    LEG_SETTLE_TICKS = 3
     DEFAULT_ANGLES = np.array(
         [0.0, -0.6, -1.3, 0.0, 0.6, -1.3, 0.0, -0.7, -1.3, 0.0, 0.7, -1.3], dtype=np.float32
     )
@@ -333,6 +400,8 @@ elif ROBOT == "growin":
     # this many degrees DOWN. Level, it looked over the first landing while climbing (body pitched up)
     # and lost the grass mat under its feet; 0 = the xacro's level mount.
     _cam_tilt = math.radians(float(_os_check.environ.get("VIPLANNER_CAM_TILT_DEG") or 0.0)) / 2.0
+    if _os_check.environ.get("VIPLANNER_MULTICAM") == "1":
+        _cam_tilt = 0.0   # MULTICAM: cam_front exactly as in "cameras 1.xacro" (level), see MULTICAM_CAMERAS
     CAMERA_LOCAL_QUAT_WXYZ = np.array([math.cos(_cam_tilt), 0.0, math.sin(_cam_tilt), 0.0], dtype=np.float32)
     CAMERA_HFOV_DEG = 87.0
     CAMERA_RES = (640, 360)
@@ -346,8 +415,32 @@ elif ROBOT == "growin":
         ("right_bottom", (0.0, -0.121747, 0.015), (0.0, 0.7854, -1.5708), 87.0),
         ("rear", (-0.474, 0.0, 0.100), (0.0, 0.0, 3.1416), math.degrees(2.1013)),
     ]
+    # VIPLANNER_MULTICAM=1 (MULTICAM=1 in run_stair_usd.sh, user request 2026-11-17): the four cameras of
+    # viplanner2/"cameras 1.xacro" -- front, front-bottom, left-bottom, right-bottom -- for the multi-camera
+    # 3D semantic fusion (Mask2Former per camera -> world points -> voxel map -> depth + semantics re-rendered
+    # into cam_front for ViPlanner). cam_front is the main camera above (level); the other three are rendered
+    # here. Per camera: name, xyz, rpy (URDF, about base), horizontal FOV (deg), valid depth range (m) -- the
+    # xacro's min/max_depth, applied after rendering (pixels outside -> no depth, like the real sensor; the
+    # render's own near clip stays at CAMERA_NEAR_CLIP so nothing closer turns see-through).
+    # Intrinsics: the xacro's own, 640 x 360 at horizontal FOV 1.5184 rad (87 deg) for all four (user 2026-11-17,
+    # after a try with the colour lenses' views -- D457 front 90 deg 640 x 400, D435 69.4 deg -- see
+    # notes/multicam_camera_fusion.md). The robot carries one D457 (front) and three D435.
+    MULTICAM_FRONT_RANGE = (0.52, 6.0)
+    MULTICAM_FRONT_HFOV, MULTICAM_FRONT_RES = 87.0, (640, 360)
+    MULTICAM_CAMERAS = [
+        ("front_bottom", (0.485641, 0.0, 0.015), (0.0, 0.7854, 0.0), 87.0, (0.28, 3.0)),
+        ("left_bottom", (0.0, 0.121747, 0.015), (0.0, 0.0, 1.3962), 87.0, (0.28, 3.0)),
+        ("right_bottom", (0.0, -0.121747, 0.015), (0.0, 0.0, -1.3962), 87.0, (0.28, 3.0)),
+    ]
+    if _os_check.environ.get("VIPLANNER_MULTICAM") == "1":
+        CAMERA_HFOV_DEG, CAMERA_RES = MULTICAM_FRONT_HFOV, MULTICAM_FRONT_RES
 elif ROBOT != "go2":
     raise ValueError(f"unknown VIPLANNER_ROBOT {ROBOT!r} (expected 'go2', 'leo' or 'growin')")
+# VIPLANNER_CHASE_DIST / VIPLANNER_CHASE_HEIGHT (CHASE_DIST= / CHASE_HEIGHT= in run_stair_usd.sh, user
+# request 2026-11-11 in the fire scene: "視角幫我離機器狗更近"): override the robot's chase-camera
+# distance behind / height above the base for this launch; unset keeps the per-robot values above.
+CHASE_DIST = float(_os_check.environ.get("VIPLANNER_CHASE_DIST") or CHASE_DIST)
+CHASE_HEIGHT = float(_os_check.environ.get("VIPLANNER_CHASE_HEIGHT") or CHASE_HEIGHT)
 # The guidance logic's height tests (standing on a tread? topped out? climbable?) are all written for
 # a base riding GHOST_BASE_HEIGHT (0.30 m, Go2) above what it stands on. A taller robot's base height
 # is shifted down by this much before the logic sees it; the camera is put back at the true height.
@@ -500,6 +593,46 @@ def make_image_msg(rgb_hwc, frame_id="camera", stamp=None):
     return msg
 
 
+_SEM_LABEL = {}   # lazily filled: ViPlanner colour (r, g, b) -> class name, plus the font
+
+
+def annotate_semantic_view(sem, label_src=None):
+    """RViz-only copy of the semantic image (user request 2026-11-05) with each region's ViPlanner class
+    name written on it; `sem` itself (ViPlanner's input) is not touched. Regions and names come from
+    `label_src` (default `sem`): with Mask2Former, its raw output, so the names are what it saw while the
+    colours are after the traversability policy (2026-11-06). Drawn at the half resolution
+    make_image_msg publishes, then repeated 2x so its [::2, ::2] gives back the crisp labels."""
+    from PIL import Image as _PImg, ImageDraw, ImageFont
+    from scipy import ndimage
+
+    if not _SEM_LABEL:
+        from viplanner.config.viplanner_sem_meta import VIPLANNER_SEM_META
+        _SEM_LABEL["names"] = {tuple(int(c) for c in d["color"]): d["name"] for d in VIPLANNER_SEM_META}
+        try:
+            _SEM_LABEL["font"] = ImageFont.truetype("/isaac-sim/kit/resources/fonts/NVIDIASans_Md.ttf", 11)
+        except OSError:
+            _SEM_LABEL["font"] = ImageFont.load_default()
+    small = np.ascontiguousarray(np.asarray(sem, dtype=np.uint8)[::2, ::2])
+    lab = small if label_src is None else np.asarray(label_src, dtype=np.uint8)[::2, ::2]
+    h, w = small.shape[:2]
+    key = (lab[..., 0].astype(np.int32) << 16) | (lab[..., 1].astype(np.int32) << 8) | lab[..., 2]
+    img = _PImg.fromarray(small)
+    draw = ImageDraw.Draw(img)
+    for k in np.unique(key):
+        rgb = (int(k) >> 16, (int(k) >> 8) & 255, int(k) & 255)
+        name = _SEM_LABEL["names"].get(rgb, "?")
+        comp, n = ndimage.label(key == k)
+        if n == 0:
+            continue
+        sizes = np.bincount(comp.ravel())[1:]
+        for i in np.nonzero(sizes >= 0.01 * h * w)[0]:   # regions >= 1 % of the image
+            ys, xs = np.nonzero(comp == i + 1)
+            j = np.argmin((ys - ys.mean()) ** 2 + (xs - xs.mean()) ** 2)   # region pixel nearest its centroid
+            draw.text((int(xs[j]), int(ys[j])), name, font=_SEM_LABEL["font"], fill=(255, 255, 255),
+                      stroke_width=2, stroke_fill=(0, 0, 0), anchor="mm")
+    return np.repeat(np.repeat(np.asarray(img), 2, axis=0), 2, axis=1)
+
+
 def make_depth_image_msg(depth, near, far, frame_id="camera", stride=2):
     """depth: (H,W) float metres. Returns a grayscale (explicit user request) rgb8 sensor_msgs/Image:
     near = white ... far = dark grey, invalid (non-finite / outside near..far) = black. `stride`
@@ -589,6 +722,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # existing chase-view behavior for callers that rely on it (e.g. the stairs scene pipeline).
     _free_camera = _os_check.environ.get("VIPLANNER_FREE_CAMERA") == "1"
     _HEADLESS = _os_check.environ.get("VIPLANNER_HEADLESS") == "1"  # HEADLESS=1: Isaac Sim with --no-window
+    _HIDE_GOALS = _os_check.environ.get("VIPLANNER_HIDE_GOALS", "").split(",")  # HIDE_GOALS=1[,2..]: waypoints not drawn on /go2/route
 
     # IMPORTANT: PhysX must claim its own CUDA/GPU context before PyTorch touches CUDA at all --
     # creating a CUDA tensor (even a bare torch.zeros(..., device="cuda")) before timeline.play()
@@ -740,6 +874,13 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     camera.set_focal_length(focal_length)
     camera.set_clipping_range(near_distance=CAMERA_NEAR_CLIP, far_distance=CAMERA_FAR_CLIP)
     camera.add_distance_to_image_plane_to_frame()
+    # VIPLANNER_ISAAC_SEM=1 (ISAAC_SEM=1, user request 2026-11-10): Isaac Sim's own semantic_segmentation
+    # annotator on the dog camera (the scene's meshes carry class labels, open_scene_stair_usd.py
+    # _label_semantics) -> /segmentation/gt for the rviz ground-truth view, instead of the AABB reprojection.
+    # View only: ViPlanner / guidance keep the AABB semantics.
+    _isaac_sem = _os_check.environ.get("VIPLANNER_ISAAC_SEM") == "1"
+    if _isaac_sem:
+        camera.add_semantic_segmentation_to_frame()
     # VIPLANNER_CHASE_VIEW=1 (CHASE_VIEW=1, on by itself with HEADLESS=1 in run_stair_usd.sh; user request
     # 2026-11-03: watch from rviz instead of the Isaac Sim window): a second, render-only camera at the
     # viewport's chase pose (CHASE_DIST behind, CHASE_HEIGHT above, looking at the dog), published as
@@ -754,7 +895,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         _chase_cam.set_clipping_range(near_distance=0.05, far_distance=100.0)
     # extra stair-finding cameras (see EXTRA_CAMERAS); VIPLANNER_EXTRA_CAMS=0 turns them off
     _extra_cams = []
-    if GUIDANCE == "perception" and EXTRA_CAMERAS and _os_check.environ.get("VIPLANNER_EXTRA_CAMS", "1") != "0":
+    if (GUIDANCE == "perception" and EXTRA_CAMERAS and not _SCENE_PERCEP
+            and _os_check.environ.get("VIPLANNER_EXTRA_CAMS", "1") != "0"):
         for _name, _xyz, _rpy, _hfov in EXTRA_CAMERAS:
             _cam = Camera(prim_path=f"/World/DogCam_{_name}", name=f"dog_cam_{_name}", resolution=(640, 360))
             _cam.initialize()
@@ -771,6 +913,88 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                                 "quat": np.asarray(_q, dtype=np.float32), "hfov": _hfov})
         print(f"[viplanner] extra stair cameras: {[c['name'] for c in _extra_cams]}")
     _extra_obs = []  # latest (sem, world_xyz) per extra camera, flattened + subsampled
+    # MULTICAM (see MULTICAM_CAMERAS): the three cameras besides cam_front, same setup as the extra cameras
+    _MULTICAM = _os_check.environ.get("VIPLANNER_MULTICAM") == "1"
+    _mc_cams = []
+    import collections as _collections
+    _mc_pose_hist = _collections.deque(maxlen=6)   # per control step: camera name -> (pos, quat wxyz), newest last
+    # VIPLANNER_MC_POSE=legodom (MC_POSE=legodom, user 2026-11-17): camera poses for the fusion from the leg
+    # odometry (needs PHYSICS_HZ=500) instead of the simulator's truth; ViPlanner / guidance keep the truth
+    # VIPLANNER_POSE=legodom (POSE=legodom, user 2026-11-17): ViPlanner (goal / path in the camera frame)
+    # and the guidance logic also use the leg-odometry base position (attitude stays the sim's = ideal IMU;
+    # rendering, ground-truth semantics and the fall-out / tip-over checks stay at the truth); implies MC_POSE=legodom
+    _POSE_ODOM = _os_check.environ.get("VIPLANNER_POSE") == "legodom"
+    _MC_POSE_ODOM = _os_check.environ.get("VIPLANNER_MC_POSE") == "legodom" or _POSE_ODOM
+    # ODOM_GHOST (POSE=legodom, user 2026-12-15 "更清楚直觀"): a magenta wireframe dog in the window at the leg
+    # odometry's estimate, a red line from the real one to it; ODOM_GHOST=1 on (off by default: user 2026-12-15). Drawn as omni.ui.scene lines over
+    # the viewport (UI only: the robot cameras never see them; as debug-draw lines they reached the cameras and the
+    # dog, seeing an obstacle in front, stuck on the landing at fear 0.9, 2026-12-15). Moved every 3rd step.
+    # STUCK_STEPS=N (user 2026-12-15 "卡太久就重新開始"): the episode ends (STUCK) and the next one starts when the
+    # true base has stayed within STUCK_MOVE (default 0.5 m) of where it was over the last N steps; 0 / unset: off
+    _STUCK_STEPS = int(_os_check.environ.get("VIPLANNER_STUCK_STEPS") or 0)
+    _STUCK_MOVE = float(_os_check.environ.get("VIPLANNER_STUCK_MOVE") or 0.5)
+    _ODOM_GHOST = _POSE_ODOM and _os_check.environ.get("VIPLANNER_ODOM_GHOST") == "1" and not _HEADLESS
+    _ghost_ui = {}    # "lines": [(sc.Line, a, b) body frame], "err": sc.Line; "off": set up failed
+
+    def _ghost_segs():
+        hx, hy, hz = 0.22, 0.10, 0.06                       # Go2 trunk half extents (m)
+        box = [np.array([sx * hx, sy * hy, sz * hz]) for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
+        edges = [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)]
+        hips = [np.array([sx * 0.19, sy * 0.12, -hz]) for sx in (-1, 1) for sy in (-1, 1)]
+        return ([(box[a], box[b]) for a, b in edges] + [(p, p + np.array([0.0, 0.0, hz - ROBOT_STAND_HEIGHT + 0.03]))
+                                                        for p in hips]
+                + [(np.array([hx, 0.0, 0.0]), np.array([hx + 0.25, 0.0, 0.0]))])   # heading
+
+    def _draw_odom_ghost(est, truth, quat):
+        if "off" in _ghost_ui:
+            return
+        if not _ghost_ui:
+            try:
+                from omni.ui import color as cl
+                from omni.ui import scene as sc
+                from omni.kit.viewport.utility import get_active_viewport_window
+                vw = get_active_viewport_window()
+                with vw.get_frame("viplanner_odom_ghost"):
+                    sv = sc.SceneView()
+                    with sv.scene:
+                        _ghost_ui["lines"] = [(sc.Line([0, 0, 0], [0, 0, 0], color=cl("#ff33ff"), thickness=3), a, b)
+                                              for a, b in _ghost_segs()]
+                        _ghost_ui["err"] = sc.Line([0, 0, 0], [0, 0, 0], color=cl("#ff1a1a"), thickness=5)
+                vw.viewport_api.add_scene_view(sv)
+                _ghost_ui["sv"] = sv
+                print("[viplanner] ODOM_GHOST: leg-odometry ghost dog over the viewport (magenta; red = error)")
+            except Exception as e:
+                _ghost_ui.clear()
+                _ghost_ui["off"] = True
+                print("[viplanner] WARNING: ODOM_GHOST off, viewport overlay failed:", repr(e))
+                return
+        lift = np.array([0.0, 0.0, _logic_z_off or 0.0])
+        c = np.asarray(est, dtype=np.float64) + lift
+        for line, a, b in _ghost_ui["lines"]:
+            line.start = (c + quat_rotate_wxyz(quat, a)).tolist()
+            line.end = (c + quat_rotate_wxyz(quat, b)).tolist()
+        _ghost_ui["err"].start = (np.asarray(truth, dtype=np.float64) + lift).tolist()
+        _ghost_ui["err"].end = c.tolist()
+    _MC_IMAGE_LAG = int(_os_check.environ.get("VIPLANNER_MC_IMAGE_LAG") or 3)   # control steps (3 measured 2026-11-17, CONTROL_HZ=50)
+    if _MULTICAM:
+        if ROBOT != "growin":
+            raise ValueError("VIPLANNER_MULTICAM=1 needs ROBOT=growin (the cameras of 'cameras 1.xacro')")
+        for _name, _xyz, _rpy, _hfov, _rng in MULTICAM_CAMERAS:
+            _cam = Camera(prim_path=f"/World/DogMC_{_name}", name=f"dog_mc_{_name}", resolution=(640, 360))
+            _cam.initialize()
+            _cam.set_horizontal_aperture(horizontal_aperture)
+            _cam.set_focal_length(horizontal_aperture / (2 * math.tan(math.radians(_hfov) / 2)))
+            _cam.set_clipping_range(near_distance=CAMERA_NEAR_CLIP, far_distance=CAMERA_FAR_CLIP or 20.0)
+            _cam.add_distance_to_image_plane_to_frame()
+            _r, _p, _y = _rpy  # URDF rpy -> wxyz, R = Rz(y) Ry(p) Rx(r)
+            _q = quat_mul_wxyz(quat_mul_wxyz(
+                np.array([math.cos(_y / 2), 0.0, 0.0, math.sin(_y / 2)], dtype=np.float32),
+                np.array([math.cos(_p / 2), 0.0, math.sin(_p / 2), 0.0], dtype=np.float32)),
+                np.array([math.cos(_r / 2), math.sin(_r / 2), 0.0, 0.0], dtype=np.float32))
+            _mc_cams.append({"name": _name, "cam": _cam, "pos": np.array(_xyz, dtype=np.float32),
+                             "quat": np.asarray(_q, dtype=np.float32), "hfov": _hfov, "range": _rng})
+        print(f"[viplanner] MULTICAM: cam_front (level, depth {MULTICAM_FRONT_RANGE[0]}-{MULTICAM_FRONT_RANGE[1]} m) "
+              f"+ {[c['name'] for c in _mc_cams]}")
     for _ in range(10):
         await app.next_update_async()
 
@@ -799,6 +1023,11 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         # later as an opaque IndexError deep in PlannerDataGenerator during training, not here.
         open(_extrinsic_path, "w").close()
         _sample_idx = 0
+        # proprio.npz (user 2026-11-25, offline depth-geometry check of Mask2Former with leg FK): per sample
+        # the joint angles / torques, base orientation (the IMU) and the leg odometry's planted feet, same
+        # index as depth/N.npy; base_pos is the truth, for scoring only. Rewritten every 25 samples.
+        _proprio_path = _os.path.join(collect_data_dir, "proprio.npz")
+        _proprio = {}
         # fx,fy,cx,cy match reproject_depth_to_world's own pinhole model exactly, so the training
         # pipeline's geometry (loaded from this file) is consistent with what generated the
         # semantic images in the first place. Two identical rows: depth_suffix=sem_suffix="" means
@@ -811,6 +1040,61 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         with open(_os.path.join(collect_data_dir, "intrinsics.txt"), "w") as f:
             f.write(_p_row + "\n" + _p_row + "\n")
         print(f"[viplanner] DATA COLLECTION mode: saving to {collect_data_dir}, {collect_episodes} episodes")
+    # MULTICAM collection (user 2026-11-17): every sample also keeps all four cameras' raw data, for the
+    # offline Mask2Former + 3D fusion that builds the training set (training_data/tools/build_multicam_dataset.py):
+    #   <collect_dir>/multicam/<cam>/rgb/N.png, depth/N.png (uint16 mm, 0 = no depth: outside the xacro range),
+    #   sem_gt/N.png (ground-truth semantics, ViPlanner colours), poses.txt (world tx,ty,tz,qx,qy,qz,qw per N,
+    #   camera axes +X forward / +Y left / +Z up); multicam/episodes.txt (N,episode); multicam/cameras.json.
+    _mc_root = None
+    if collecting and _MULTICAM:
+        import json as _json
+        _mc_root = _os.path.join(collect_data_dir, "multicam")
+        _mc_meta = {"front": {"xyz": [float(v) for v in CAMERA_LOCAL_POS], "quat_wxyz": [float(v) for v in CAMERA_LOCAL_QUAT_WXYZ],
+                              "hfov": CAMERA_HFOV_DEG, "range": list(MULTICAM_FRONT_RANGE), "res": list(CAMERA_RES)}}
+        for _c in _mc_cams:
+            _mc_meta[_c["name"]] = {"xyz": [float(v) for v in _c["pos"]], "quat_wxyz": [float(v) for v in _c["quat"]],
+                                    "hfov": _c["hfov"], "range": list(_c["range"]), "res": [640, 360]}
+        for _n in _mc_meta:
+            for _sub in ("rgb", "depth", "sem_gt"):
+                _os.makedirs(_os.path.join(_mc_root, _n, _sub), exist_ok=True)
+            open(_os.path.join(_mc_root, _n, "poses.txt"), "w").close()   # truncate, as camera_extrinsic.txt
+            open(_os.path.join(_mc_root, _n, "poses_lags.txt"), "w").close()
+        open(_os.path.join(_mc_root, "episodes.txt"), "w").close()
+        with open(_os.path.join(_mc_root, "cameras.json"), "w") as f:
+            _json.dump(_mc_meta, f, indent=1)
+
+    def _save_multicam_sample(idx, ep, front_depth, front_pos, front_quat_xyzw, front_sem_gt, gt_aabbs):
+        def _lagged(name, k):
+            h = _mc_pose_hist[max(0, len(_mc_pose_hist) - 1 - k)][name]
+            return h[0], wxyz_to_xyzw(h[1])
+
+        def _save(name, rgba, depth, pos, quat_xyzw, sem_gt):
+            d = _os.path.join(_mc_root, name)
+            # poses.txt: the pose VIPLANNER_MC_IMAGE_LAG control steps back (what the image shows);
+            # poses_lags.txt: lags 0..5 side by side, to check that choice offline
+            pos, quat_xyzw = _lagged(name, _MC_IMAGE_LAG)
+            with open(_os.path.join(d, "poses_lags.txt"), "a") as f:
+                f.write(",".join(",".join(f"{v}" for v in np.concatenate(_lagged(name, k))) for k in range(6)) + "\n")
+            if rgba is not None and getattr(rgba, "ndim", 0) == 3:
+                _PILImage.fromarray(np.asarray(rgba)[..., :3].astype(np.uint8)).save(_os.path.join(d, "rgb", f"{idx}.png"))
+            mm = np.where(np.isfinite(depth), np.clip(depth * 1000.0, 0, 65535), 0).astype(np.uint16)
+            _PILImage.fromarray(mm).save(_os.path.join(d, "depth", f"{idx}.png"))
+            _PILImage.fromarray(sem_gt).save(_os.path.join(d, "sem_gt", f"{idx}.png"))
+            with open(_os.path.join(d, "poses.txt"), "a") as f:
+                f.write(f"{pos[0]},{pos[1]},{pos[2]},{quat_xyzw[0]},{quat_xyzw[1]},{quat_xyzw[2]},{quat_xyzw[3]}\n")
+        try:
+            _save("front", camera.get_rgba(), front_depth, front_pos, front_quat_xyzw, front_sem_gt)
+            for c in _mc_cams:
+                lo, hi = c["range"]
+                dep = np.asarray(c["cam"].get_depth(), dtype=np.float32)
+                dep = np.where((dep >= lo) & (dep <= hi), dep, np.inf).astype(np.float32)
+                lp, lq = _lagged(c["name"], _MC_IMAGE_LAG)
+                sem_gt, _ = semantic_color_image_with_points(dep, lp, lq, gt_aabbs, c["hfov"])
+                _save(c["name"], c["cam"].get_rgba(), dep, lp, lq, sem_gt)
+            with open(_os.path.join(_mc_root, "episodes.txt"), "a") as f:
+                f.write(f"{idx},{ep}\n")
+        except Exception as e:
+            print("[viplanner] WARNING: multicam sample save failed:", repr(e))
 
     # --- NOW it's safe to touch CUDA/torch: PhysX already has the GPU ---
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -896,6 +1180,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     _m2f_url = _os_check.environ.get("VIPLANNER_M2F_URL") or "http://127.0.0.1:8765/seg"
     _m2f_stat = {"ok": 0, "fail": 0, "ms": 0.0}
     _m2f_ros = {}  # node, publishers, latest filtered message (set up with the rviz publishers below)
+    if _SCENE_PERCEP and not _M2F_ROS:
+        raise RuntimeError("VIPLANNER_SCENE_SRC=perception needs M2F=ros (scene_perception_node.py reads /segmentation/filtered)")
     if _M2F_ROS:
         from viplanner.config.viplanner_sem_meta import VIPLANNER_SEM_META as _VIP_META
         _m2f_ros["id_color"] = np.zeros((256, 3), dtype=np.uint8)  # unknown IDs -> black ("static")
@@ -906,6 +1192,28 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         for _i, _d in enumerate(_VIP_META):
             _m2f_ros["id_color"][_i] = _d["color"]
             _m2f_ros["is_obstacle"][_i] = _d["loss"] >= _top_loss
+        # ground-truth colour -> ViPlanner ID for /segmentation/gt (unknown colours -> "static")
+        _m2f_ros["color_id"] = {(int(_d["color"][0]) << 16) | (int(_d["color"][1]) << 8) | int(_d["color"][2]): _i
+                                for _i, _d in enumerate(_VIP_META)}
+        _m2f_ros["static_id"] = next(_i for _i, _d in enumerate(_VIP_META) if _d["name"] == "static")
+        _m2f_ros["name_id"] = {_d["name"]: _i for _i, _d in enumerate(_VIP_META)}
+
+    def _isaac_semantic_ids():
+        """Isaac Sim semantic_segmentation of the dog camera -> ViPlanner class IDs (H x W uint8): each
+        annotator ID's "class" label is a ViPlanner class name; unlabelled (the robot, the sky) and unknown
+        names -> "background" (since the finer labels, "static" is a real class: small objects).
+        None if the annotator has no frame yet."""
+        _ss = camera.get_current_frame().get("semantic_segmentation")
+        if not _ss or _ss.get("data") is None or np.asarray(_ss["data"]).ndim < 2:
+            return None
+        _d = np.asarray(_ss["data"])
+        _d = _d[..., 0] if _d.ndim == 3 else _d
+        _lut = np.full(int(_d.max()) + 1, _m2f_ros["name_id"]["background"], dtype=np.uint8)
+        for _k, _v in (_ss.get("info", {}).get("idToLabels") or {}).items():
+            _name = str(_v.get("class", "") if isinstance(_v, dict) else _v).split(",")[0].strip().lower()
+            if int(_k) < len(_lut) and _name in _m2f_ros["name_id"]:
+                _lut[int(_k)] = _m2f_ros["name_id"][_name]
+        return _lut[_d.astype(np.int64)]
 
     def _m2f_segment_ros(fallback):
         """Publish the camera frame on /camera/rgb and wait for its /segmentation/filtered (ViPlanner
@@ -931,6 +1239,97 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             _stamp = (_msg.header.stamp.sec, _msg.header.stamp.nanosec)
             _t0 = _time.time()
             _m2f_ros["rgb_pub"].publish(_msg)
+            _sync = _m2f_ros.get("sync")
+            if _sync is not None and "pose_pub" in _m2f_ros:
+                # /camera/pose (world, camera axes +X forward / +Y left / +Z up) + /camera/depth_sync
+                # (32FC1, 2x2-subsampled, distance to the image plane) of this frame, same stamp as /camera/rgb
+                from geometry_msgs.msg import PoseStamped as _PoseStampedMsg
+                _d, _cp, _cq = _sync
+                _pmsg = _PoseStampedMsg()
+                _pmsg.header.stamp, _pmsg.header.frame_id = _msg.header.stamp, "world"
+                _pmsg.pose.position.x, _pmsg.pose.position.y, _pmsg.pose.position.z = map(float, _cp[:3])
+                (_pmsg.pose.orientation.w, _pmsg.pose.orientation.x,
+                 _pmsg.pose.orientation.y, _pmsg.pose.orientation.z) = map(float, _cq[:4])
+                _m2f_ros["pose_pub"].publish(_pmsg)
+                if "pose_odom_pub" in _m2f_ros:
+                    _po = _PoseStampedMsg()
+                    _po.header, _po.pose.orientation = _pmsg.header, _pmsg.pose.orientation
+                    _po.pose.position.x, _po.pose.position.y, _po.pose.position.z = map(float, _m2f_ros["cam_odom_pos"][:3])
+                    _m2f_ros["pose_odom_pub"].publish(_po)
+                _m2f_ros["last_stamp"] = _msg.header.stamp
+                _dsub = np.ascontiguousarray(np.asarray(_d, dtype=np.float32)[::2, ::2])
+                _dmsg = _Image()
+                _dmsg.header = _msg.header
+                _dmsg.height, _dmsg.width = _dsub.shape
+                _dmsg.encoding, _dmsg.is_bigendian, _dmsg.step = "32FC1", 0, _dsub.shape[1] * 4
+                _dmsg.data = _array.array("B", _dsub.tobytes())
+                _m2f_ros["depth_sync_pub"].publish(_dmsg)
+                if _m2f_ros.get("feet_height") is not None:
+                    from geometry_msgs.msg import PointStamped as _PointStampedMsg
+                    _fmsg = _PointStampedMsg()
+                    _fmsg.header.stamp, _fmsg.header.frame_id = _msg.header.stamp, "go2_camera"
+                    _fmsg.point.z = _m2f_ros["feet_height"]
+                    _m2f_ros["feet_height_pub"].publish(_fmsg)
+            if _sync is not None and "mc_rgb_pub" in _m2f_ros:
+                from geometry_msgs.msg import Pose as _PoseMsg, PoseArray as _PoseArrayMsg
+                _lag = _mc_pose_hist[max(0, len(_mc_pose_hist) - 1 - _MC_IMAGE_LAG)]
+                _names = ["front"] + [c["name"] for c in _mc_cams]
+                _rgbs, _deps = [_rgb], [np.asarray(_sync[0], dtype=np.float32)]
+                for c in _mc_cams:
+                    _ra = c["cam"].get_rgba()
+                    _rgbs.append(np.asarray(_ra)[..., :3].astype(np.uint8) if _ra is not None and getattr(_ra, "ndim", 0) == 3
+                                 else np.zeros_like(_rgb))
+                    _dc = np.asarray(c["cam"].get_depth(), dtype=np.float32)
+                    _deps.append(np.where((_dc >= c["range"][0]) & (_dc <= c["range"][1]), _dc, np.inf))
+                _stack = np.ascontiguousarray(np.concatenate(_rgbs, axis=0))
+                # layout of the stack (cameras differ: D457 640x400 @ 90 deg, D435 640x360 @ 69.4 deg), read by the node
+                _layout = "multicam:" + ",".join(
+                    f"{_nm}={r.shape[1]}x{r.shape[0]}@{_hf}" for _nm, r, _hf in
+                    zip(_names, _rgbs, [CAMERA_HFOV_DEG] + [c["hfov"] for c in _mc_cams]))
+                _rmsg = _Image()
+                _rmsg.header.stamp, _rmsg.header.frame_id = _msg.header.stamp, _layout
+                _rmsg.height, _rmsg.width, _rmsg.encoding, _rmsg.is_bigendian = _stack.shape[0], _stack.shape[1], "rgb8", 0
+                _rmsg.step = _stack.shape[1] * 3
+                _rmsg.data = _array.array("B", _stack.tobytes())
+                _dstack = np.ascontiguousarray(np.concatenate([d[::2, ::2] for d in _deps], axis=0).astype(np.float32))
+                _dm = _Image()
+                _dm.header.stamp, _dm.header.frame_id = _msg.header.stamp, _layout
+                _dm.height, _dm.width, _dm.encoding, _dm.is_bigendian = _dstack.shape[0], _dstack.shape[1], "32FC1", 0
+                _dm.step = _dstack.shape[1] * 4
+                _dm.data = _array.array("B", _dstack.tobytes())
+                _pa = _PoseArrayMsg()
+                _pa.header.stamp, _pa.header.frame_id = _msg.header.stamp, "world"
+                for _nm in _names:
+                    _pp, _qq = _lag[_nm]
+                    _po = _PoseMsg()
+                    _po.position.x, _po.position.y, _po.position.z = map(float, _pp[:3])
+                    _po.orientation.w, _po.orientation.x, _po.orientation.y, _po.orientation.z = map(float, _qq[:4])
+                    _pa.poses.append(_po)
+                _m2f_ros["mc_pose_pub"].publish(_pa)
+                _m2f_ros["mc_depth_pub"].publish(_dm)
+                _m2f_ros["mc_rgb_pub"].publish(_rmsg)
+            _gids = _isaac_semantic_ids() if _isaac_sem else None
+            if "gt_pub" in _m2f_ros and _gids is not None:
+                _gmsg = _Image()
+                _gmsg.header = _msg.header
+                _gmsg.height, _gmsg.width, _gmsg.encoding, _gmsg.is_bigendian = _gids.shape[0], _gids.shape[1], "mono8", 0
+                _gmsg.step = _gids.shape[1]
+                _gmsg.data = _array.array("B", _gids.tobytes())
+                _m2f_ros["gt_pub"].publish(_gmsg)
+            elif "gt_pub" in _m2f_ros and fallback is not None:
+                # user 2026-11-10: the ground-truth semantics of the same frame (same stamp), as class IDs,
+                # for seg_overlay_view.py's /go2/seg_overlay_gt next to the Swin-L / Swin-S views
+                _g = np.asarray(fallback, dtype=np.uint8)[..., :3]
+                if _g.shape[:2] != (_h, _w):
+                    _g = _g[np.arange(_h) * _g.shape[0] // _h][:, np.arange(_w) * _g.shape[1] // _w]
+                _key = (_g[..., 0].astype(np.int32) << 16) | (_g[..., 1].astype(np.int32) << 8) | _g[..., 2]
+                _u, _inv = np.unique(_key, return_inverse=True)
+                _lut = np.array([_m2f_ros["color_id"].get(int(_k), _m2f_ros["static_id"]) for _k in _u], dtype=np.uint8)
+                _gmsg = _Image()
+                _gmsg.header = _msg.header
+                _gmsg.height, _gmsg.width, _gmsg.encoding, _gmsg.is_bigendian, _gmsg.step = _h, _w, "mono8", 0, _w
+                _gmsg.data = _array.array("B", _lut[_inv.reshape(_h, _w)].tobytes())
+                _m2f_ros["gt_pub"].publish(_gmsg)
             if _M2F_ASYNC:
                 for _ in range(50):  # take whatever has arrived, don't wait
                     if not _rclpy.spin_once(_node, timeout_sec=0.0) and _m2f_ros.get("filtered") is not None:
@@ -955,21 +1354,37 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             _r = _m2f_ros.get("raws", {}).get(_stamp)
             _m2f_ros["denied_frac"] = 0.0
             _m2f_ros["denied_mask"] = None
+            _m2f_ros["raw_color"] = None
             if _r is not None:
-                _m2f_ros["denied_mask"] = ((np.frombuffer(_r.data, dtype=np.uint8).reshape(_h, _r.step)[:, :_w] != _ids)
-                                           & _m2f_ros["is_obstacle"][_ids])
+                _raw_ids = np.frombuffer(_r.data, dtype=np.uint8).reshape(_h, _r.step)[:, :_w]
+                _m2f_ros["raw_color"] = _m2f_ros["id_color"][_raw_ids]   # /go2/semantic_view: before the policy
+                _m2f_ros["denied_mask"] = (_raw_ids != _ids) & _m2f_ros["is_obstacle"][_ids]
                 _m2f_ros["denied_frac"] = float(_m2f_ros["denied_mask"].mean())
             _m2f_stat["ok"] += 1
             _m2f_stat["ms"] += (_time.time() - _t0) * 1000.0
             if _m2f_stat["ok"] % 200 == 0:
                 print(f"[viplanner] m2f (ros): {_m2f_stat['ok']} frames, mean {_m2f_stat['ms'] / _m2f_stat['ok']:.0f} ms "
                       f"round trip, {_m2f_stat['fail']} failed")
+            if "mc_rgb_pub" in _m2f_ros:
+                # the fused depth goes out just before the fused classes, so it is normally here already
+                _m2f_ros["fused_depth_now"] = None
+                _t1 = _time.time()
+                while _time.time() - _t1 < 0.5:
+                    _fdm = _m2f_ros.get("fused_depths", {}).get(_stamp)
+                    if _fdm is not None:
+                        _m2f_ros["fused_depth_now"] = np.frombuffer(_fdm.data, dtype=np.float32).reshape(
+                            _fdm.height, _fdm.step // 4)[:, :_fdm.width].copy()
+                        break
+                    _rclpy.spin_once(_node, timeout_sec=0.01)
+                else:
+                    print("[viplanner] WARNING: no /multicam/fused_depth for this frame, ViPlanner keeps cam_front's depth")
             return _m2f_ros["id_color"][_ids]
         except Exception as e:
             _m2f_stat["fail"] += 1
             if _m2f_stat["fail"] <= 3 or _m2f_stat["fail"] % 200 == 0:
                 print(f"[viplanner] WARNING: m2f (ros) failed ({_m2f_stat['fail']}x), using ground-truth "
                       f"semantics for this frame:", repr(e))
+            _m2f_ros["raw_color"] = None
             return fallback
 
     def _m2f_segment(fallback, cam=None):
@@ -1009,8 +1424,9 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     _leg_odom = None
     if LEG_URDF:
         try:
-            from leg_odometry import LegHeightOdometry
-            _leg_odom = LegHeightOdometry(LEG_URDF)
+            from leg_odometry import LegHeightOdometry, rotation_vector
+            _leg_odom = LegHeightOdometry(LEG_URDF, foot_meshes=LEG_FOOT_MESHES, settle_ticks=LEG_SETTLE_TICKS,
+                                          contact_force=LEG_CONTACT_FORCE, still_vel=LEG_STILL_VEL)
             print("[viplanner] leg odometry from", LEG_URDF)
         except Exception as _e:
             print("[viplanner] WARNING: leg odometry unavailable:", repr(_e))
@@ -1147,6 +1563,10 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     else:
         aabbs = build_lab_aabbs(obstacle_boxes, floor_box)
         print("[viplanner] built", len(aabbs), "semantic AABBs (walls+floor) for the lab scene")
+    # what navigation may read of them (SCENE_SRC=perception: nothing)
+    _nav_aabbs = [] if _SCENE_PERCEP else aabbs
+    if _SCENE_PERCEP:
+        print("[viplanner] SCENE_SRC=perception: navigation reads no aabbs (stairs / walls from scene_perception_node.py)")
 
     # --- wall-proximity safety margin: independent of ViPlanner's own (much slower-to-update)
     # avoidance, this checks EVERY control step how close the robot's XY position is to the
@@ -1158,7 +1578,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # entrance in this scene's XY layout, as "right next to" the robot while it's still on the
     # ground floor 3 meters below).
     # railings are just as non-walkable as walls, so they get the same proximity safety margin
-    wall_boxes_xy = [(a[0], a[1], a[2], a[3], a[4], a[5]) for a in aabbs if a[6] in (SEG_ID_WALL, SEG_ID_RAILING)]
+    wall_boxes_xy = [(a[0], a[1], a[2], a[3], a[4], a[5]) for a in _nav_aabbs if a[6] in (SEG_ID_WALL, SEG_ID_RAILING)]
     print(f"[viplanner] wall-proximity safety margin active against {len(wall_boxes_xy)} wall footprints")
     # Thin stair/landing side-rails (from the scene's own guardrail_out list) get the cheaper,
     # heading-dependent margin below instead of the conservative diagonal one -- see that margin's
@@ -1166,7 +1586,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # (the robot visibly hesitating to turn into the stairs entrance at all, since the corridor's
     # clear center shrinks to almost nothing once every nearby rail claims a flat ~0.5m radius).
     _guardrail_xy_set = {
-        (round(b[0], 6), round(b[1], 6), round(b[2], 6), round(b[3], 6)) for b in (guardrail_boxes or [])
+        (round(b[0], 6), round(b[1], 6), round(b[2], 6), round(b[3], 6)) for b in ((None if _SCENE_PERCEP else guardrail_boxes) or [])
     }
     print(f"[viplanner] {len(_guardrail_xy_set)} of those are thin guardrails (soft steering override skipped)")
     for _gb in sorted(_guardrail_xy_set):
@@ -1234,7 +1654,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # regardless of which x-step it is, so "which flight am I standing over, and what's its exact
     # centerline y" is just a lookup by the robot's own x against the stair AABBs' x-ranges -- no
     # new scene-side parameters needed.
-    stair_boxes_xy = [(a[0], a[1], (a[2] + a[3]) / 2.0) for a in aabbs if a[6] == SEG_ID_STAIRS]
+    stair_boxes_xy = [(a[0], a[1], (a[2] + a[3]) / 2.0) for a in _nav_aabbs if a[6] == SEG_ID_STAIRS]
 
     # Explicit user request: re-enable centerline assist, generalized to work on ANY flight
     # orientation (not just an X-running first flight) -- this scene's second flight turns 90
@@ -1290,7 +1710,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                                  "zmax": fzmax, "axis": "x", "centerline": (fxmin + fxmax) / 2.0})
         return flights
 
-    _centerline_flights = _cluster_stair_flights(aabbs)
+    _centerline_flights = _cluster_stair_flights(_nav_aabbs)
     print(f"[viplanner] stair-centerline assist (generalized) active against {len(_centerline_flights)} detected flight(s)")
 
     def _stair_centerline_correction(x, y, z):
@@ -1319,19 +1739,19 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # top of Stair A (x could still fall inside some stair-adjacent range there).
     _stair_a_centerline_y = stair_boxes_xy[0][2] if stair_boxes_xy else None
     _stair_a_max_z = max(
-        (a[5] for a in aabbs if a[6] == SEG_ID_STAIRS and _stair_a_centerline_y is not None
+        (a[5] for a in _nav_aabbs if a[6] == SEG_ID_STAIRS and _stair_a_centerline_y is not None
          and abs((a[2] + a[3]) / 2.0 - _stair_a_centerline_y) < 0.01),
         default=None,
     )
     # For the Stair-A-cleared latch below: Stair A's own X extent (only meaningful for an X-running
     # first flight, same assumption _stair_a_centerline_y/_stair_a_max_z already make).
     _stair_a_min_x = min(
-        (a[0] for a in aabbs if a[6] == SEG_ID_STAIRS and _stair_a_centerline_y is not None
+        (a[0] for a in _nav_aabbs if a[6] == SEG_ID_STAIRS and _stair_a_centerline_y is not None
          and abs((a[2] + a[3]) / 2.0 - _stair_a_centerline_y) < 0.01),
         default=None,
     )
     _stair_a_max_x = max(
-        (a[1] for a in aabbs if a[6] == SEG_ID_STAIRS and _stair_a_centerline_y is not None
+        (a[1] for a in _nav_aabbs if a[6] == SEG_ID_STAIRS and _stair_a_centerline_y is not None
          and abs((a[2] + a[3]) / 2.0 - _stair_a_centerline_y) < 0.01),
         default=None,
     )
@@ -1383,7 +1803,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     # VIPLANNER_EDGE_GUARD=0 (EDGE_GUARD=0, user 2026-11-04: goal right beside Stair B's open side -- the strips
     # also cover the 1F floor next to a flight and pushed the robot away from it)
     _NO_EDGE_GUARD = _os_check.environ.get("VIPLANNER_EDGE_GUARD", "1") == "0"
-    _stair_step_aabbs = [a for a in aabbs if a[6] == SEG_ID_STAIRS]
+    _stair_step_aabbs = [a for a in _nav_aabbs if a[6] == SEG_ID_STAIRS]
 
     def _aabbs_adjacent(a, b, eps=0.02):
         """True only for boxes that share most of a full tread-width edge, not merely any overlap
@@ -1516,6 +1936,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
     sem_extra_pub = None
     depth_pub = None
     route_pub = None
+    odom_cmp_pub = None
     _chase_pub = None
     try:
         import rclpy
@@ -1536,6 +1957,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         from visualization_msgs.msg import Marker as _RouteMarkerMsg
         depth_pub = None
         route_pub = pc_node.create_publisher(_RouteMarkerMsg, "/go2/route", 10)
+        # truth path vs the path ViPlanner / guidance were given (leg odometry with POSE=legodom), 2026-12-03
+        odom_cmp_pub = pc_node.create_publisher(_RouteMarkerMsg, "/go2/odom_compare", 10)
         _chase_pub = None
         print("[viplanner] RViz view restricted to: /go2/points, /go2/semantic_view, /go2/route")
         # M2F=ros hook restored (user 2026-11-03: "通行政策沒有接進來" -- the debug-view trim above had
@@ -1544,6 +1967,62 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         if _M2F_ROS:
             _m2f_ros["node"] = pc_node
             _m2f_ros["rgb_pub"] = pc_node.create_publisher(Image, "/camera/rgb", 1)
+            _m2f_ros["gt_pub"] = pc_node.create_publisher(Image, "/segmentation/gt", 1)
+            # user 2026-11-11: for the 3D semantic accumulation node (training_data/tools/semantic_voxel_fusion.py),
+            # the camera pose and depth of each /camera/rgb frame, under the same stamp
+            from geometry_msgs.msg import PoseStamped as _PoseStampedMsg
+            _m2f_ros["pose_pub"] = pc_node.create_publisher(_PoseStampedMsg, "/camera/pose", 1)
+            _m2f_ros["depth_sync_pub"] = pc_node.create_publisher(Image, "/camera/depth_sync", 1)
+            from geometry_msgs.msg import PointStamped as _PointStampedMsg
+            # user 2026-11-25: camera height above the feet (leg FK), point.z, same stamp (m2f_ros_bridge.py --rgbd)
+            _m2f_ros["feet_height_pub"] = pc_node.create_publisher(_PointStampedMsg, "/camera/feet_height", 1)
+            if _SCENE_PERCEP:
+                # scene_perception_node.py (2026-12-04): the camera pose from leg odometry (POSE=legodom; the sim's
+                # otherwise) and the robot state per frame out; its stair walk and height grid back
+                import json
+                from std_msgs.msg import String as _StringMsg
+                from scene_perception_node import hazards_from_grid, nearest_hazard as _percep_hazard
+                _m2f_ros["pose_odom_pub"] = pc_node.create_publisher(_PoseStampedMsg, "/camera/pose_odom", 1)
+                _m2f_ros["robot_state_pub"] = pc_node.create_publisher(_StringMsg, "/perception/robot_state", 4)
+                _percep_io = {"stairs": None, "height": None, "haz": None, "haz_stamp": None}
+
+                def _on_percep_stairs(m):
+                    _percep_io["stairs"] = json.loads(m.data)
+                pc_node.create_subscription(_StringMsg, "/perception/stairs", _on_percep_stairs, 4)
+                pc_node.create_subscription(Image, "/perception/height", lambda m: _percep_io.__setitem__("height", m), 1)
+
+                def _percep_nearest_hazard(x, y, z_ground):
+                    _m = _percep_io["height"]
+                    if _m is None:
+                        return 1e9, 0.0, 0.0, None, False
+                    _st = (_m.header.stamp.sec, _m.header.stamp.nanosec)
+                    if _st != _percep_io["haz_stamp"]:
+                        _, _cx, _cy, _res = _m.header.frame_id.split(";")
+                        _hg = np.frombuffer(_m.data, dtype=np.float32).reshape(_m.height, _m.width)
+                        _percep_io["haz"] = hazards_from_grid(_hg, float(_cx), float(_cy), float(_res))
+                        _percep_io["haz_stamp"] = _st
+                    return _percep_hazard(_percep_io["haz"], x, y, z_ground)
+                print("[viplanner] SCENE_SRC=perception: publishing /camera/pose_odom + /perception/robot_state, "
+                      "subscribed /perception/stairs + /perception/height (start scene_perception_node.py)")
+            if _MULTICAM:
+                # user 2026-11-17: online 4-camera fusion (training_data/tools/multicam_fusion_node.py). One stacked
+                # message per kind = one batch: /multicam/rgb (4 x 640x360 rgb8, front, front_bottom, left_bottom,
+                # right_bottom top to bottom), /multicam/depth (4 x 320x180 32FC1), /multicam/poses (PoseArray, the
+                # image-time poses); the node answers /multicam/fused_depth (cam_front FOV) for ViPlanner, and
+                # /multicam/fused_ids goes through the traversability filter to /segmentation/filtered as before.
+                from geometry_msgs.msg import PoseArray as _PoseArrayMsg
+                _m2f_ros["mc_rgb_pub"] = pc_node.create_publisher(Image, "/multicam/rgb", 1)
+                _m2f_ros["mc_depth_pub"] = pc_node.create_publisher(Image, "/multicam/depth", 1)
+                _m2f_ros["mc_pose_pub"] = pc_node.create_publisher(_PoseArrayMsg, "/multicam/poses", 1)
+
+                def _on_fused_depth(m):
+                    _fd = _m2f_ros.setdefault("fused_depths", {})
+                    _fd[(m.header.stamp.sec, m.header.stamp.nanosec)] = m
+                    while len(_fd) > 4:
+                        _fd.pop(next(iter(_fd)))
+                pc_node.create_subscription(Image, "/multicam/fused_depth", _on_fused_depth, 2)
+                print("[viplanner] MULTICAM + M2F=ros: publishing /multicam/rgb + depth + poses, "
+                      "ViPlanner depth from /multicam/fused_depth")
             pc_node.create_subscription(Image, "/segmentation/filtered",
                                         lambda m: _m2f_ros.__setitem__("filtered", m), 1)
             def _on_raw(m):  # keep the last few, keyed by stamp, to pair with their filtered message
@@ -1552,7 +2031,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                 while len(_raws) > 4:
                     _raws.pop(next(iter(_raws)))
             pc_node.create_subscription(Image, "/segmentation/raw", _on_raw, 4)
-            print("[viplanner] M2F=ros: publishing /camera/rgb, subscribed to /segmentation/raw + /segmentation/filtered")
+            print("[viplanner] M2F=ros: publishing /camera/rgb + /segmentation/gt, subscribed to /segmentation/raw + /segmentation/filtered")
         if _NAV_STACK:
             from nav_ros_io import NavRosIO
             _nav_io = NavRosIO(pc_node, dog_art, float(_physics_hz or 60), CAMERA_RES, CAMERA_HFOV_DEG,
@@ -1623,6 +2102,10 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         _leg_odom_prev_feet = None
         _leg_odom_prev_stance = None
         _leg_odom_start_base_z = None
+        _lo_pos = _lo_prev_fw = None             # MC_POSE=legodom full base position (see the leg-odometry block)
+        _lo_prev_fR = None                       # ... and the feet's world orientations last step (foot rolling)
+        _lo_vxy = np.zeros(2)
+        _lo_gap = 0.0                            # s since a foot was last planted (LEG_CARRY_HOLD)
         _leg_odom_targets = DEFAULT_ANGLES.copy()  # joint targets the drive is tracking (for torque)
         _leg_odom_prev_t = _leg_odom_prev_vz = _leg_odom_prev_z = None  # for the IMU acceleration
         _legodom_dump = {} if _legodom_dump_path else None
@@ -1668,6 +2151,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         wp_idx = 0
         goal_np = waypoints[wp_idx]
         _route_pts, _route_tick = [], 0  # walked path for /go2/route, and a replan-tick counter
+        _cmp_true, _cmp_est = [], []     # /go2/odom_compare: truth and estimated base path
+        _stuck_hist = _collections.deque(maxlen=_STUCK_STEPS // 100 + 1)   # STUCK_STEPS: true position every 100 steps
         if GUIDANCE == "perception":
             _stair_seeker.reset()
             _percep_climbing = False
@@ -1677,6 +2162,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         if route_pub is not None:
             try:
                 route_pub.publish(_route_marker("", 0, 0, 0.0, action=3))  # new episode: clear the old route
+                if odom_cmp_pub is not None:
+                    odom_cmp_pub.publish(_route_marker("", 0, 0, 0.0, action=3))
             except Exception as e:
                 print("[viplanner] WARNING: route marker publish failed:", repr(e))
 
@@ -1710,6 +2197,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
         _next_depth_t = _next_sem_t = _next_plan_t = timeline.get_current_time()
         _sem_age_log = []
         active_aabbs = aabbs
+        nav_aabbs = [] if _SCENE_PERCEP else active_aabbs   # what navigation may read (SCENE_SRC)
         if _GHOST:
             _gw, _gx, _gy, _gz = (float(v) for v in np.asarray(start_quat)[0])
             _ghost_yaw = math.atan2(2 * (_gw * _gz + _gx * _gy), 1 - 2 * (_gy * _gy + _gz * _gz))
@@ -1810,6 +2298,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     if _leg_odom_start_base_z is None:
                         _leg_odom_start_base_z = float(base_pos[2])
                         _leg_odom.reset(base_pos[2])   # the start height is the odometry origin
+                        _lo_pos = np.array(base_pos, dtype=np.float64)   # ... and the start pose for MC_POSE=legodom
                     # IMU: gravity direction in the body frame, and vertical acceleration -- an
                     # accelerometer on the real robot; here the second difference of the body height
                     # over the last two control steps. (The articulation's velocity reading instead put
@@ -1825,8 +2314,57 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     # from last step's targets if the sim does not report it
                     _tau = dof_effort if dof_effort is not None else np.clip(
                         KP * (_leg_odom_targets - dof_pos) - KD * dof_vel, -LEG_TORQUE_LIMIT, LEG_TORQUE_LIMIT)
-                    _leg_odom.update(dof_pos, _g_body, _tau, _acc_up, _dt_lo)
+                    if LEG_JVEL:   # motor velocities + the IMU gyro (here the sim's base angular velocity)
+                        _leg_odom.update(dof_pos, _g_body, _tau, _acc_up, _dt_lo, dof_vel=dof_vel,
+                                         gyro_body=quat_rotate_inverse_wxyz(base_quat, ang_vel_world.astype(np.float32)))
+                    else:
+                        _leg_odom.update(dof_pos, _g_body, _tau, _acc_up, _dt_lo)
                     _contact = _leg_odom.planted
+                    if _MC_POSE_ODOM:
+                        # full base position from the legs (user 2026-11-17, for the multicam fusion's camera
+                        # poses): a planted foot does not move in the world, so the base moved by minus its
+                        # displacement relative to the base (taken in world axes, so turning is included);
+                        # median over the planted feet (the height filter's own "planted"); no foot planted ->
+                        # carry the last horizontal velocity for LEG_CARRY_HOLD s. Height = the height filter. Attitude = the IMU
+                        # (here the sim's base orientation: roll/pitch are what an IMU gives without drift;
+                        # a real IMU's yaw drifts slowly, not modelled).
+                        _fw = np.stack([quat_rotate_wxyz(base_quat, f.astype(np.float32))
+                                        for f in _leg_odom.kin.feet(dof_pos)]).astype(np.float64)
+                        # round feet roll (user 2026-11-17, the estimate ran ~12-30% short): the centre of a
+                        # planted foot moves by its world rotation x (r * up), add that back per foot
+                        _Rb = np.stack([quat_rotate_wxyz(base_quat, _e) for _e in np.eye(3, dtype=np.float32)], axis=1)
+                        _fR = np.einsum("ij,kjl->kil", _Rb, _leg_odom.kin.foot_rotations(dof_pos))
+                        if _lo_prev_fw is not None and _dt_lo > 0:
+                            if _contact.any() and _leg_odom.base_vel is not None:
+                                # LEG_JVEL: the planted feet's implied base velocities in world axes (a rolling
+                                # foot is in J @ qdot of its contact point, so no FOOT_ROLL_RADIUS)
+                                _lo_vxy = np.median((_Rb.astype(np.float64) @ _leg_odom.base_vel[_contact].T).T[:, :2], axis=0)
+                                _dxy = _lo_vxy * _dt_lo
+                            elif _contact.any():
+                                _roll = np.zeros((4, 2))
+                                if FOOT_ROLL_RADIUS > 0 and _lo_prev_fR is not None:
+                                    for _k in range(4):
+                                        _roll[_k] = FOOT_ROLL_RADIUS * np.cross(
+                                            rotation_vector(_fR[_k] @ _lo_prev_fR[_k].T), [0.0, 0.0, 1.0])[:2]
+                                _dxy = np.median((-(_fw - _lo_prev_fw)[:, :2] + _roll)[_contact], axis=0)
+                                _lo_vxy = _dxy / _dt_lo
+                            else:
+                                _lo_gap += _dt_lo
+                                if _lo_gap > LEG_CARRY_HOLD:
+                                    _lo_vxy = np.zeros(2)
+                                if LEG_CARRY_TAU:
+                                    _lo_vxy = _lo_vxy * math.exp(-_dt_lo / LEG_CARRY_TAU)
+                                _dxy = _lo_vxy * _dt_lo
+                            if _contact.any():
+                                _lo_gap = 0.0
+                            _lo_pos[:2] += LEG_XY_SCALE * _dxy
+                        _lo_prev_fw, _lo_prev_fR = _fw, _fR
+                        _lo_pos[2] = _leg_odom.base_z
+                        if step % 100 == 1:
+                            print(f"[viplanner] DIAG leg-odometry pose (multicam): est=({_lo_pos[0]:.2f},{_lo_pos[1]:.2f},"
+                                  f"{_lo_pos[2]:.2f}) true=({base_pos[0]:.2f},{base_pos[1]:.2f},{base_pos[2]:.2f}) "
+                                  f"xy drift={np.hypot(_lo_pos[0] - base_pos[0], _lo_pos[1] - base_pos[1]):.2f}m "
+                                  f"z drift={_lo_pos[2] - base_pos[2]:+.2f}m (step={step})")
                     _sensor = [bool(foot_contact_sensors[leg].get_current_frame()["in_contact"]) for leg in _LEG_ORDER]
                     if _legodom_dump is not None:
                         # VIPLANNER_LEGODOM_DUMP: every step's proprioception + truth, for trying
@@ -1918,12 +2456,24 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                 cam_world_pos = cam_world_pos + np.array([0.0, 0.0, _logic_z_off], dtype=np.float32)
             cam_world_quat = quat_mul_wxyz(base_quat, CAMERA_LOCAL_QUAT_WXYZ)
             camera.set_world_pose(cam_world_pos, cam_world_quat, camera_axes="world")
-            for _ec in _extra_cams:
+            for _ec in _extra_cams + _mc_cams:
                 _ec["world_pos"] = base_pos + quat_rotate_wxyz(base_quat, _ec["pos"])
                 if _logic_z_off:
                     _ec["world_pos"] = _ec["world_pos"] + np.array([0.0, 0.0, _logic_z_off], dtype=np.float32)
                 _ec["world_quat"] = quat_mul_wxyz(base_quat, _ec["quat"])
                 _ec["cam"].set_world_pose(_ec["world_pos"], _ec["world_quat"], camera_axes="world")
+            if _MULTICAM:
+                # the rendered image shows the camera where it was placed a few control steps earlier (2 per
+                # history.md 11-04; 3 fits best with CONTROL_HZ=50, 2026-11-17): keep the last few poses
+                if _MC_POSE_ODOM and _lo_pos is not None:   # (also on with POSE=legodom)
+                    # the fusion gets the cameras where the leg odometry thinks they are; rendering stays at the truth
+                    _ob = _lo_pos.astype(np.float32) + np.array([0.0, 0.0, _logic_z_off], dtype=np.float32)
+                    _mc_pose_hist.append({"front": (_ob + quat_rotate_wxyz(base_quat, CAMERA_LOCAL_POS), cam_world_quat.copy()),
+                                          **{c["name"]: (_ob + quat_rotate_wxyz(base_quat, c["pos"]), c["world_quat"].copy())
+                                             for c in _mc_cams}})
+                else:
+                    _mc_pose_hist.append({"front": (cam_world_pos.copy(), cam_world_quat.copy()),
+                                          **{c["name"]: (c["world_pos"].copy(), c["world_quat"].copy()) for c in _mc_cams}})
 
             # third-person chase view: sits behind + above the dog, looking at it. Moves the
             # viewport's own perspective camera (not the ViPlanner sensor camera above), so this
@@ -1955,8 +2505,56 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                 _cf["cam_pos"] = 0.9 * _cf["cam_pos"] + 0.1 * base_pos.astype(np.float32)
                 chase_eye = _cf["cam_pos"] - forward_dir * CHASE_DIST + np.array([0.0, 0.0, CHASE_HEIGHT], dtype=np.float32)
                 chase_target = _cf["cam_pos"] + np.array([0.0, 0.0, 0.25], dtype=np.float32)
+                # user 2026-11-19 (fire scene): walls must not hide the dog, at a constant distance ("不要忽遠忽近
+                # ... 牆要透明"). The eye stays put; the target -> eye segment is tested against the scene AABBs
+                # (slab method) and the chase cameras' NEAR CLIP is pushed past the last box cutting it, so the
+                # wall is clipped away in the viewport / chase view only -- the dog's sensor camera (ViPlanner's
+                # depth / rgb / semantics) still sees it. Capped 0.5 m short of the target (the dog stays in view).
+                if _cf.get("boxes") is None:
+                    _cf["boxes"] = np.array([a[:6] for a in aabbs], dtype=np.float32).reshape(-1, 6)
+                    _cf["near"] = None
+                _seg = chase_target - chase_eye
+                _seg_len = float(np.linalg.norm(_seg))
+                _near = 0.05
+                if _seg_len > 1e-3 and len(_cf["boxes"]):
+                    _bx = _cf["boxes"]
+                    _inv = 1.0 / np.where(np.abs(_seg) < 1e-6, 1e-6, _seg)
+                    _t0 = (_bx[:, 0::2] - chase_eye) * _inv
+                    _t1 = (_bx[:, 1::2] - chase_eye) * _inv
+                    _tin = np.minimum(_t0, _t1).max(axis=1)
+                    _tout = np.maximum(_t0, _t1).min(axis=1)
+                    # cuts the segment, and the target is not inside the box (e.g. the slab it stands on)
+                    _hit = (_tin <= _tout) & (_tout > 0.0) & (_tin < 1.0) & (_tout < 1.0)
+                    if _hit.any():
+                        _near = float(np.clip(_tout[_hit].max() * _seg_len + 0.05, 0.05, max(0.05, _seg_len - 0.5)))
+                if _near != _cf["near"]:
+                    _cf["near"] = _near
+                    if not _HEADLESS and not _free_camera:
+                        try:
+                            # the stock /OmniverseKit_Persp ignored an authored clippingRange (the view went black
+                            # with the eye inside the 2F slab, 2026-11-19), so the viewport looks through its own
+                            # camera prim, whose clipping range the renderer does use
+                            from pxr import Gf as _Gf, UsdGeom as _UsdGeom
+                            if _cf.get("vcam") is None:
+                                _cf["vcam"] = _UsdGeom.Camera.Define(stage, "/World/ViewportChaseCam")
+                                _cf["vcam"].CreateFocalLengthAttr(18.147)
+                                _cf["vcam"].CreateHorizontalApertureAttr(20.955)
+                                _cf["vcam"].CreateVerticalApertureAttr(15.2908)
+                                from omni.kit.viewport.utility import get_active_viewport
+                                get_active_viewport().camera_path = "/World/ViewportChaseCam"
+                                print("[viplanner] viewport camera -> /World/ViewportChaseCam (chase, wall near-clip)", flush=True)
+                            _cf["vcam"].GetClippingRangeAttr().Set(_Gf.Vec2f(_near, 1.0e5))
+                        except Exception as e:
+                            print("[viplanner] WARNING: chase near clip failed:", repr(e))
+                    if _chase_cam is not None:
+                        _chase_cam.set_clipping_range(near_distance=_near, far_distance=100.0)
+                if step % 50 == 1:
+                    print(f"[viplanner] chase camera step={step}: near clip {_cf['near']:.2f} m of {_seg_len:.2f} m "
+                          f"eye=({chase_eye[0]:.2f},{chase_eye[1]:.2f},{chase_eye[2]:.2f}) "
+                          f"target=({chase_target[0]:.2f},{chase_target[1]:.2f},{chase_target[2]:.2f})", flush=True)
                 if not _HEADLESS and not _free_camera and step % 4 == 1:  # FREE_CAMERA=1: the user drives the viewport
-                    set_camera_view(chase_eye, chase_target)
+                    set_camera_view(chase_eye, chase_target,
+                                    camera_prim_path="/World/ViewportChaseCam" if _cf.get("vcam") else "/OmniverseKit_Persp")
                 if _chase_cam is not None:
                     _cd = chase_target - chase_eye
                     _cy, _cp = math.atan2(_cd[1], _cd[0]), -math.atan2(_cd[2], math.hypot(_cd[0], _cd[1]))
@@ -2012,6 +2610,16 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                 except Exception as _nav_e:
                     if step % 200 == 0:
                         print(f"[viplanner] WARNING: nav stack I/O failed at step {step}:", repr(_nav_e))
+            # POSE=legodom: from here on ViPlanner and the guidance see the leg-odometry position (logic height,
+            # like base_pos); the camera was already placed / rendered with the truth above
+            _vip_cam_pos = cam_world_pos
+            if _POSE_ODOM and _lo_pos is not None:
+                base_pos = _lo_pos.astype(np.float32)
+                if _ODOM_GHOST and step % 3 == 0:
+                    _draw_odom_ghost(base_pos, _true_base_pos, base_quat)
+                _vip_cam_pos = base_pos + quat_rotate_wxyz(base_quat, CAMERA_LOCAL_POS)
+                if _logic_z_off:
+                    _vip_cam_pos = _vip_cam_pos + np.array([0.0, 0.0, _logic_z_off], dtype=np.float32)
             if _RATES is None:
                 _do_plan = step % REPLAN_EVERY_N_STEPS == 1
             else:
@@ -2059,6 +2667,9 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                 depth = _lat_depth if _RATES is not None else _get_depth(cam_world_pos, cam_world_quat)
                 if depth is not None:
                     depth_np = np.asarray(depth, dtype=np.float32)
+                    if _MULTICAM:   # cam_front's sensor range from the xacro (no depth outside it)
+                        depth_np = np.where((depth_np >= MULTICAM_FRONT_RANGE[0]) & (depth_np <= MULTICAM_FRONT_RANGE[1]),
+                                            depth_np, np.inf).astype(np.float32)
                     if (_RATES is None and smoke_zone_z_min is not None and base_pos[2] >= smoke_zone_z_min
                             and _SMOKE_SEVERITY > 0.0):
                         depth_np = _apply_smoke_degradation(depth_np, _SMOKE_SEVERITY)
@@ -2149,10 +2760,19 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     else:
                         active_aabbs = (aabbs_stair_a_blocked
                                         if (wp_idx >= block_first_flight_after_wp or _stair_a_cleared) else aabbs)
+                    nav_aabbs = [] if _SCENE_PERCEP else active_aabbs
                     _lap("depth")
-                    sem, world_xyz = semantic_color_image_with_points(
-                        depth_np, cam_world_pos, cam_quat_xyzw, active_aabbs, CAMERA_HFOV_DEG
-                    )
+                    # M2F_ASYNC + ISAAC_SEM (2026-12-08, T3 "更快"): Mask2Former's classes replace the box semantics
+                    # and the ground-truth view comes from Isaac's annotator, so the box semantics are only needed
+                    # when no segmentation has come back yet -- computed then (below), not every replan
+                    _lazy_box_sem = _M2F_ASYNC and _isaac_sem and not collecting
+                    if _lazy_box_sem:
+                        sem, world_xyz = None, reproject_depth_to_world(depth_np, cam_world_pos, cam_quat_xyzw,
+                                                                         CAMERA_HFOV_DEG)
+                    else:
+                        sem, world_xyz = semantic_color_image_with_points(
+                            depth_np, cam_world_pos, cam_quat_xyzw, active_aabbs, CAMERA_HFOV_DEG
+                        )
                     if _USE_GEOMETRIC_SEMANTIC:
                         # Real-hardware feasibility test (see the import block's comment). Only
                         # `sem` -- what actually gets fed to VIPlannerAlgo.plan_dual below -- is
@@ -2205,7 +2825,35 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     _lap("gt_sem")
                     _sem_truth = sem   # before Mask2Former replaces it (for /go2/semantic_truth)
                     if _USE_M2F and _RATES is None:
+                        if _M2F_ROS:
+                            _m2f_ros["sync"] = (depth_np, cam_world_pos, cam_world_quat)
+                            # the camera on the estimated base (POSE=legodom): same mount and attitude, the
+                            # base position error added (base_pos is the estimate, _true_base_pos the sim's)
+                            _m2f_ros["cam_odom_pos"] = (np.asarray(cam_world_pos, dtype=np.float64)[:3]
+                                                        + np.asarray(base_pos, dtype=np.float64)[:3]
+                                                        - np.asarray(_true_base_pos, dtype=np.float64)[:3])
+                            if _leg_odom is not None:
+                                # /camera/feet_height (user 2026-11-25, depth geometry check of Mask2Former in
+                                # m2f_worker.py --rgbd-geo): camera height above the feet along gravity from leg FK
+                                # (URDF, the foot mesh's lowest point) + IMU attitude, median over the leg odometry's
+                                # planted feet (the lowest ones if none) -- as rgbd_smoothing.GeometryPrior.camera_inputs
+                                _gb = quat_rotate_inverse_wxyz(base_quat, np.array([0, 0, -1.0], dtype=np.float32)).astype(np.float64)
+                                _pf = _leg_odom.kin.feet(dof_pos)
+                                if _leg_odom.foot_verts is not None:
+                                    _Rf = _leg_odom.kin.foot_rotations(dof_pos)
+                                    _pf = np.array([_pf[k] + _Rf[k] @ _V[np.argmax(_V @ (_Rf[k].T @ _gb))]
+                                                    for k, _V in enumerate(_leg_odom.foot_verts)])
+                                _below = _pf @ _gb
+                                _use = _leg_odom.planted if _leg_odom.planted.any() else _below >= _below.max() - 0.03
+                                _m2f_ros["feet_height"] = float(-(np.asarray(CAMERA_LOCAL_POS, dtype=np.float64) @ _gb)
+                                                                + np.median(_below[_use]))
                         sem = _m2f_segment(sem)
+                        if sem is None:   # _lazy_box_sem and no segmentation back yet
+                            sem = semantic_color_image_with_points(
+                                depth_np, cam_world_pos, cam_quat_xyzw, active_aabbs, CAMERA_HFOV_DEG)[0]
+                        if _MULTICAM and _m2f_ros.get("fused_depth_now") is not None \
+                                and _m2f_ros["fused_depth_now"].shape == depth_np.shape:
+                            depth_np = _m2f_ros["fused_depth_now"]   # 4-camera fused depth (multicam_fusion_node.py)
                     _lap("m2f")
                     if _RATES is not None:
                         sem = _lat_sem  # asynchronous pipeline: whatever the semantics stage last produced
@@ -2234,11 +2882,25 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                                 f"{cam_world_pos[0]},{cam_world_pos[1]},{cam_world_pos[2]},"
                                 f"{cam_quat_xyzw[0]},{cam_quat_xyzw[1]},{cam_quat_xyzw[2]},{cam_quat_xyzw[3]}\n"
                             )
+                        if _MULTICAM:
+                            _save_multicam_sample(_sample_idx, episode, depth_np, cam_world_pos, cam_quat_xyzw,
+                                                  _sem_truth, active_aabbs)
+                        for _k, _v in (("episode", episode), ("step", step), ("t", timeline.get_current_time()),
+                                       ("dof_pos", dof_pos), ("dof_vel", dof_vel),
+                                       ("effort", dof_effort if dof_effort is not None else np.full(12, np.nan)),
+                                       ("base_quat_wxyz", base_quat), ("base_pos", base_pos),
+                                       ("planted", _leg_odom.planted if _leg_odom is not None else np.zeros(4, bool)),
+                                       ("cam_local_pos", CAMERA_LOCAL_POS), ("cam_local_quat_wxyz", CAMERA_LOCAL_QUAT_WXYZ)):
+                            _proprio.setdefault(_k, []).append(np.array(_v, dtype=np.float64))
+                        if _sample_idx % 25 == 24:
+                            np.savez(_proprio_path, **{k: np.stack(v) for k, v in _proprio.items()})
                         _sample_idx += 1
 
                     if sem_pub is not None and step % RVIZ_PUB_EVERY_N_STEPS == 0:
                         try:
-                            sem_pub.publish(make_image_msg(sem, frame_id="go2_camera"))
+                            # colours after the traversability policy, names from Mask2Former's own output
+                            _view = _m2f_ros.get("raw_color") if _USE_M2F else None
+                            sem_pub.publish(make_image_msg(annotate_semantic_view(sem, _view), frame_id="go2_camera"))
                         except Exception as e:
                             print("[viplanner] WARNING: semantic image publish failed:", repr(e))
 
@@ -2270,7 +2932,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     _lap("policy_wall")
                     depth_t = torch.from_numpy(_vip_depth).float().unsqueeze(0).unsqueeze(0).to(device)
                     sem_t = torch.from_numpy(sem.copy()).float().permute(2, 0, 1).unsqueeze(0).to(device)
-                    cam_pos_t = torch.tensor([cam_world_pos if _RATES is None else _lat_depth_pos],
+                    cam_pos_t = torch.tensor([_vip_cam_pos if _RATES is None else _lat_depth_pos],
                                              dtype=torch.float, device=device)
                     cam_quat_t = torch.tensor([cam_quat_xyzw if _RATES is None else _lat_depth_quat],
                                               dtype=torch.float, device=device)
@@ -2309,7 +2971,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     on_stairs = any(
                         xmin <= base_pos[0] <= xmax and ymin <= base_pos[1] <= ymax
                         and zmax - 0.1 <= base_pos[2] <= zmax + 0.5
-                        for (xmin, xmax, ymin, ymax, zmin, zmax, cid) in active_aabbs if cid == SEG_ID_STAIRS
+                        for (xmin, xmax, ymin, ymax, zmin, zmax, cid) in nav_aabbs if cid == SEG_ID_STAIRS
                     )
                     # Real run: raw z_gap alone false-triggered stairs-seeking even standing right
                     # on the correct floor/landing -- waypoint markers each carry their own
@@ -2346,7 +3008,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                         xmin <= base_pos[0] <= xmax and ymin <= base_pos[1] <= ymax
                         and zmin - _FLOOR_REACH_MARGIN <= goal_np[2] <= zmax + _FLOOR_REACH_MARGIN
                         and zmin - _ROBOT_ON_FLOOR_MARGIN_LO <= base_pos[2] <= zmax + _ROBOT_ON_FLOOR_MARGIN_HI
-                        for (xmin, xmax, ymin, ymax, zmin, zmax, cid) in active_aabbs if cid == SEG_ID_FLOOR
+                        for (xmin, xmax, ymin, ymax, zmin, zmax, cid) in nav_aabbs if cid == SEG_ID_FLOOR
                     )
                     seeking_stairs = False
                     planning_goal = goal_np
@@ -2396,7 +3058,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     # irrelevant to it.
                     _ENTRANCE_SEEK_MARGIN = 1.5  # meters
                     near_stairs_entrance = False
-                    for (sxmin, sxmax, symin, symax, _szmin, _szmax, scid) in active_aabbs:
+                    for (sxmin, sxmax, symin, symax, _szmin, _szmax, scid) in nav_aabbs:
                         if scid != SEG_ID_STAIRS:
                             continue
                         ecx = min(max(goal_np[0], sxmin), sxmax)
@@ -2454,7 +3116,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                         # this file -- reusing it here instead.
                         stairs_footprints = [
                             (xmin, xmax, ymin, ymax, zmin, zmax) for (xmin, xmax, ymin, ymax, zmin, zmax, cid)
-                            in active_aabbs if cid == SEG_ID_STAIRS
+                            in nav_aabbs if cid == SEG_ID_STAIRS
                         ]
                         if stairs_footprints:
                             def _footprint_dist(box):
@@ -2801,7 +3463,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     _gdx, _gdy = planning_goal[0] - base_pos[0], planning_goal[1] - base_pos[1]
                     _gd_norm = math.hypot(_gdx, _gdy)
                     _nearest_toofall, _nearest_toofall_d = None, 1e9
-                    for (txmin, txmax, tymin, tymax, tzmin, tzmax, tcid) in active_aabbs:
+                    for (txmin, txmax, tymin, tymax, tzmin, tzmax, tcid) in nav_aabbs:
                         if tcid != SEG_ID_STAIRS or tzmax <= base_pos[2] + _NUDGE_CLIMB_RISE_LIMIT:
                             continue
                         # a flight stacked overhead (Stair.usdc: Flight3 directly above Flight1)
@@ -2824,7 +3486,13 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                             aligned = (tdx * _gdx + tdy * _gdy) / (td * _gd_norm) >= _NUDGE_ALIGN_MIN
                         if aligned and td < _nearest_toofall_d:
                             _nearest_toofall_d, _nearest_toofall = td, (tcx, tcy)
-                    if _nearest_toofall is not None and _nearest_toofall_d < _NUDGE_SEEK_RADIUS:
+                    # not when walking to a waypoint on this floor right in front of a stair (user 2026-12-09, T3 fire
+                    # building, waypoint 1 in the U stair's opening): the flight's upper treads were "in the way"
+                    # within 1.2 m, the aim got pushed 1 m back, out of range it came back -- the dog circled there
+                    _wp_on_floor = (abs(float(planning_goal[0]) - float(goal_np[0])) < 1e-3
+                                    and abs(float(planning_goal[1]) - float(goal_np[1])) < 1e-3
+                                    and abs(float(goal_np[2]) - (base_pos[2] - ROBOT_STAND_HEIGHT)) < 0.6)
+                    if _nearest_toofall is not None and _nearest_toofall_d < _NUDGE_SEEK_RADIUS and not _wp_on_floor:
                         _tcx, _tcy = _nearest_toofall
                         _away_x, _away_y = base_pos[0] - _tcx, base_pos[1] - _tcy
                         _away_norm = math.hypot(_away_x, _away_y)
@@ -2925,7 +3593,43 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                             # odometry's height error so both share one frame, as on the robot
                             _xyz_all = _xyz_all.copy()
                             _xyz_all[..., 2] += _leg_odom.base_z - float(base_pos[2])
-                        if _percep_climbing:
+                        if _SCENE_PERCEP:
+                            # scene_perception_node.py: this frame's robot state out (same stamp as its
+                            # /camera/rgb), its stair walk back -- waited for up to 0.3 s (the sim stands still
+                            # meanwhile), else the latest one
+                            from std_msgs.msg import String as _StringMsg
+                            _ls = _m2f_ros.get("last_stamp")
+                            if _ls is not None:
+                                _rs = _StringMsg()
+                                _rs.data = json.dumps({
+                                    "stamp": [_ls.sec, _ls.nanosec], "episode": int(episode),
+                                    "t": float(timeline.get_current_time()), "xy": [float(base_pos[0]), float(base_pos[1])],
+                                    "yaw": math.atan2(float(_fwd[1]), float(_fwd[0])), "pitch": float(_pitch_up),
+                                    "feet_z": float(_feet_z), "climbing": bool(_percep_climbing),
+                                    "descend": bool(_percep_descend), "hfov": float(CAMERA_HFOV_DEG)})
+                                _m2f_ros["robot_state_pub"].publish(_rs)
+                                _t_rs = time.time()
+                                if _M2F_ASYNC:
+                                    # M2F_ASYNC (2026-12-08, T3 "更快"): no wait here either -- the node can only
+                                    # answer once this frame's segmentation is back; take the newest answer
+                                    for _ in range(50):
+                                        if not rclpy.spin_once(pc_node, timeout_sec=0.0):
+                                            break
+                                while not _M2F_ASYNC and time.time() - _t_rs < 0.3:
+                                    rclpy.spin_once(pc_node, timeout_sec=0.01)
+                                    _rp = _percep_io["stairs"]
+                                    if _rp is not None and tuple(_rp["stamp"]) == (_ls.sec, _ls.nanosec):
+                                        break
+                            _rp = _percep_io["stairs"]
+                            if _rp is not None and _rp["episode"] != episode:
+                                _rp = None
+                            _percep_state = _rp["state"] if _rp is not None else "no_node"
+                            _stair_seeker.target = _rp["target"] if _rp is not None else None
+                            on_stairs = _percep_state == "walk"
+                            if _percep_climbing and _rp is not None and _rp["sub_goal"] is not None:
+                                planning_goal = np.array([_rp["sub_goal"][0], _rp["sub_goal"][1], base_pos[2]], dtype=np.float32)
+                                seeking_stairs = True
+                        elif _percep_climbing:
                             _sub, _percep_state = _stair_seeker.update(
                                 _sem_all, _xyz_all, base_pos[:2], math.atan2(_fwd[1], _fwd[0]), _feet_z,
                                 pitch_up=_pitch_up, front_clear=_front_clear,
@@ -2944,7 +3648,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                             print(f"[viplanner] perception step {step}: {_percep_state} target={_stair_seeker.target} "
                                   f"goal_above_feet={goal_np[2] - _feet_z:.2f} sub_goal=({planning_goal[0]:.2f},{planning_goal[1]:.2f}) "
                                   f"level_ticks={_level_ticks} front_clear={_front_clear:.2f} pitch={math.degrees(_pitch_up):+.0f} "
-                                  f"seen_now={_stair_seeker.last_obs} | map: {_stair_seeker.summary()}")
+                                  f"seen_now={(_percep_io['stairs'] or {}).get('last_obs') if _SCENE_PERCEP else _stair_seeker.last_obs} | "
+                                  f"map: {(_percep_io['stairs'] or {}).get('summary') if _SCENE_PERCEP else _stair_seeker.summary()}")
                     goal_t = torch.tensor([planning_goal], dtype=torch.float, device=device)
 
                     goal_robot_frame = vip.goal_transformer(goal_t, cam_pos_t, cam_quat_t)
@@ -2958,7 +3663,10 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     # hybrid off the stairs: a point further along ViPlanner's path (~2 m; 2.5 m cut the corners onto the grass) -- the near end
                     # wobbled ~0..100 deg replan to replan and swung the head; heavier smoothing instead lagged
                     # into an S-shaped walk (2026-11-03)
-                    idx = min(20 if GUIDANCE == "hybrid" and not on_stairs else LOOKAHEAD_IDX, traj_cam.shape[1] - 1)
+                    # scene from perception (2026-12-08): off the flights it follows ViPlanner's path like hybrid -- heading straight
+                    # at the next flight's approach point cut across the landing into the rail's end (ep16 pinned 900 frames)
+                    _path_guided = GUIDANCE == "hybrid" or _SCENE_PERCEP
+                    idx = min(20 if _path_guided and not on_stairs else LOOKAHEAD_IDX, traj_cam.shape[1] - 1)
                     px, py = traj_cam[0, idx, 0].item(), traj_cam[0, idx, 1].item()
                     new_heading_error = math.atan2(py, px)
 
@@ -2970,9 +3678,9 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     # approach as the wall-repulsion escape), bypassing the network's prediction
                     # entirely for this one signal -- fear_val above still comes from the network,
                     # so obstacle-based slowdown still applies while seeking.
-                    _hybrid_full = GUIDANCE == "hybrid" and (on_stairs or math.hypot(
+                    _hybrid_full = _path_guided and (on_stairs or math.hypot(
                         planning_goal[0] - base_pos[0], planning_goal[1] - base_pos[1]) < 1.5)
-                    if seeking_stairs and (GUIDANCE in ("full", "perception") or _hybrid_full):
+                    if seeking_stairs and ((GUIDANCE in ("full", "perception") and not _SCENE_PERCEP) or _hybrid_full):
                         to_stairs = np.array(
                             [planning_goal[0] - base_pos[0], planning_goal[1] - base_pos[1], 0.0], dtype=np.float32
                         )
@@ -3065,6 +3773,16 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                             _rp = np.asarray(_route_pts)
                             route_pub.publish(_route_marker(
                                 "walked_path", 0, 4, 0.06, points=_rp, colors=_route_height_colors(_rp[:, 2], _rz_lo, _rz_hi)))
+                            if odom_cmp_pub is not None:
+                                # cyan = sim truth, magenta = estimate (leg odometry with POSE=legodom), red = current error
+                                _cmp_true.append(tuple(float(v) for v in _true_base_pos))
+                                _cmp_est.append(tuple(float(v) for v in base_pos))
+                                if len(_cmp_true) > 1200:
+                                    _cmp_true, _cmp_est = _cmp_true[:600:2] + _cmp_true[600:], _cmp_est[:600:2] + _cmp_est[600:]
+                                odom_cmp_pub.publish(_route_marker("truth", 0, 4, 0.05, rgba=(0.0, 1.0, 1.0, 1.0), points=np.asarray(_cmp_true)))
+                                odom_cmp_pub.publish(_route_marker("legodom", 0, 4, 0.05, rgba=(1.0, 0.2, 1.0, 1.0), points=np.asarray(_cmp_est)))
+                                odom_cmp_pub.publish(_route_marker("error", 0, 5, 0.03, rgba=(1.0, 0.1, 0.1, 1.0),
+                                                                   points=[_cmp_true[-1], _cmp_est[-1]]))
                             # ViPlanner's own plan: yellow = low fear ... red = high fear. "plan_now" is the
                             # current one (thick); every 5th is also kept as a thin line (last 40), as in the png.
                             _fc = (1.0, max(0.0, 1.0 - float(fear_val)), 0.1, 1.0)
@@ -3079,6 +3797,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                             if _route_tick % 10 == 0:
                                 route_pub.publish(_route_marker("start", 0, 2, 0.25, rgba=(1.0, 1.0, 1.0, 1.0), pos=start_pos[0]))
                                 for _wi, _w in enumerate(waypoints):
+                                    if str(_wi + 1) in _HIDE_GOALS:   # HIDE_GOALS= in run_stair_usd.sh (2026-11-19)
+                                        continue
                                     route_pub.publish(_route_marker("waypoints", _wi, 2, 0.35, rgba=(1.0, 0.0, 0.0, 1.0), pos=_w))
                                 for _ns, _cids, _col in (("scene_walls", (SEG_ID_WALL, SEG_ID_RAILING), (0.6, 0.6, 0.6, 0.8)),
                                                          ("scene_stairs", (SEG_ID_STAIRS,), (0.2, 0.8, 0.3, 0.8))):
@@ -3118,6 +3838,14 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             # stairwell). Confirmed: it reported "reached waypoint 2/3" at z=0.30 (ground level)
             # while waypoint 2's actual target z was ~3.35 (2F), because it had wandered back under
             # the door's XY position at ground level after failing to find stair B.
+            if _STUCK_STEPS and step % 100 == 0:
+                _stuck_hist.append(np.array(_true_base_pos, dtype=np.float64))
+                if len(_stuck_hist) == _stuck_hist.maxlen:
+                    _moved = max(float(np.linalg.norm(q - _stuck_hist[-1])) for q in _stuck_hist)
+                    if _moved < _STUCK_MOVE:
+                        print(f"[viplanner] episode {episode}: STUCK at step {step} (moved {_moved:.2f} m in the last "
+                              f"{_STUCK_STEPS} steps), on waypoint {wp_idx + 1}/{len(waypoints)} -> restarting")
+                        break
             dist_to_goal = float(np.linalg.norm(base_pos - goal_np))
             # Explicit user request (U-shaped scene, single far-away 2F goal + VIPLANNER_STOP_ON_Z_MATCH):
             # the stall watchdog below was written assuming dist_to_goal (to goal_np, the CURRENT
@@ -3246,7 +3974,11 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     centering_strength = min(1.0, CENTERLINE_GAIN * abs(lateral_error))
                     target_wz = target_wz * (1.0 - centering_strength) + pull_wz * centering_strength
 
-            if _OBST_ELEV:
+            if _SCENE_PERCEP:
+                # SCENE_SRC=perception: walls / drops from scene_perception_node.py's /perception/height
+                wall_dist, wall_dx, wall_dy, _wall_box, _elev_drop = _percep_nearest_hazard(
+                    base_pos[0], base_pos[1], base_pos[2] - (GHOST_BASE_HEIGHT if _logic_z_off else ROBOT_STAND_HEIGHT))
+            elif _OBST_ELEV:
                 # OBSTACLE=elevation: walls / obstacles / a flight's open sides from the elevation map
                 # (nav_ros_io.nearest_hazard) instead of the aabbs and the virtual edge strips; a "drop"
                 # hazard takes the edge strip's handling below
@@ -3269,7 +4001,7 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             _is_edge_strip = _wall_box is not None and (
                 round(_wall_box[0], 6), round(_wall_box[1], 6), round(_wall_box[2], 6), round(_wall_box[3], 6)
             ) in _edge_strip_xy_set
-            if _OBST_ELEV:
+            if _OBST_ELEV or _SCENE_PERCEP:
                 _is_guardrail, _is_edge_strip = False, _elev_drop
             # Take 5, per explicit user request ("把對角線加回去好了") after the real root cause of
             # the stairs-entrance hesitation turned out to be unrelated to this margin at all (see
@@ -3293,7 +4025,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
             # small boxes (people, < 1 m both ways) still steer: without it the dog brushed past a walkway person
             # at 0.55 m (user 2026-11-03: "一開始的人反而沒有避開")
             _small_obstacle = _wall_box is not None and (_wall_box[1] - _wall_box[0]) < 1.0 and (_wall_box[3] - _wall_box[2]) < 1.0
-            _wall_steer = not (GUIDANCE == "hybrid" and not on_stairs and not _is_edge_strip and not _small_obstacle)
+            # SCENE_SRC=perception as hybrid (2026-12-08, user: "我希望它走得方式要跟aabb一樣")
+            _wall_steer = not ((GUIDANCE == "hybrid" or _SCENE_PERCEP) and not on_stairs and not _is_edge_strip and not _small_obstacle)
             if wall_dist < effective_wall_dist:
                 escape_heading_error = math.atan2(push_body[1], push_body[0])
                 escape_wz = max(-MAX_YAW_RATE, min(MAX_YAW_RATE, YAW_GAIN * escape_heading_error))
@@ -3483,6 +4216,13 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                               f"{'scanning ' + ('left' if _scan['dir'] > 0 else 'right') if _scan else 'turning to the goal'}, "
                               f"no forward motion at step {step}")
 
+            # stair map looking / searching (2026-12-08, user: "為什麼它一開始會往左轉才想上樓梯"): "look" stands still while
+            # the map fills, "search" turns on the spot (left, the way its sub-goal points) -- walking to the
+            # search sub-goal took it 0.7 m left of the flight it faced at the start
+            if GUIDANCE == "perception" and _percep_climbing and _percep_state in ("look", "search"):
+                target_vx = 0.0
+                target_wz = 0.0 if _percep_state == "look" else 0.5
+
             SMOOTH_RATE = 0.15
             vx += (target_vx - vx) * SMOOTH_RATE
             wz += (target_wz - wz) * SMOOTH_RATE
@@ -3566,7 +4306,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                     _heading_cos, _heading_sin = 1.0, 0.0
                     _stall_check_dist = None  # next check re-baselines against the new goal's distance
                 else:
-                    print(f"[viplanner] episode {episode}: REACHED FINAL GOAL at step {step}, dist={dist_to_goal:.2f}")
+                    print(f"[viplanner] episode {episode}: REACHED FINAL GOAL at step {step}, dist={dist_to_goal:.2f}"
+                          + (f" (estimate; true dist={float(np.linalg.norm(_true_base_pos - goal_np)):.2f})" if _POSE_ODOM else ""))
                     reached = True
                     break
         else:
@@ -3586,6 +4327,8 @@ async def run_walk(stage, app, dog_prim_path, goal_pos, obstacle_boxes, floor_bo
                   f"{len(_ghost_plans)} plans) -> {_gf}")
 
         if collecting:
+            if _proprio:
+                np.savez(_proprio_path, **{k: np.stack(v) for k, v in _proprio.items()})
             print(f"[viplanner] DATA COLLECTION: episode {episode}/{collect_episodes} done, "
                   f"{_sample_idx} samples saved so far to {collect_data_dir}")
             if episode >= collect_episodes:

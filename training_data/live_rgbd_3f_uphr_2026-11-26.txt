@@ -1,0 +1,7 @@
+live 3F comparison 2026-11-27 13:13:56: 89000 common frames (1567.2 min)
+stream                                           acc   mIoU  stairs   walk   obst  flicker
+Swin-S raw                                      92.4   70.2    74.3   44.8   91.4    2.59%
+query                                           92.4   69.3    74.5   41.6   91.6    2.35%
+pixel FIR (optical flow)                        92.4   69.1    74.5   41.1   91.6    2.38%
+query + pixel FIR (old ViPlanner input)         92.5   69.6    75.0   42.0   91.7    2.05%
+query + depth geometry + depth ICP (new)        94.1   75.7    79.2   54.3   93.5    1.95%

@@ -15,6 +15,7 @@ and the robot walks the map:
            down) is at the robot's own level
     approach   a point 0.8 m before that entry, on the flight's centreline
     walk   along the flight's centreline until past its far end and level again -> mark it walked
+    look       no candidate in the first LOOK_TICKS updates: stand still while the map fills
     search     no candidate: turn on the spot (never on the steps); after a full turn, move on 1.5 m
 
 Everything is relative to the robot's own motion, so on a real robot "world" is its odometry frame.
@@ -50,17 +51,53 @@ MIN_RISE = 1.0             # m, a flight worth taking climbs at least this far a
 # 2F->landing flight showed 0.9 m and MIN_RISE kept it out, the robot explored 2F and walked off the
 # scene (2026-10-15). The pitch check in update() catches a wrong pick.
 MIN_DROP = 0.6
-APPROACH_DIST = 0.8        # m, line-up point before the entry
+# m, line-up point before the entry. 0.8 -> 0.6 (user 2026-12-04: "在平台要上階梯的時候會太晚"): on a 2 m deep
+# landing the point sat 1.2 m from the back wall, the robot went deep into the landing before turning in;
+# 0.6 still clears the rail between switchback flights (it reaches 0.18 m past the step line)
+APPROACH_DIST = 0.6
 APPROACH_TOL = 0.35        # m, close enough to the line-up point / centreline to start walking the flight
 LINE_TOL = 0.4             # m, most a robot already at the entry may be off the centreline and still walk
 WRONG_PITCH = np.radians(15.0)   # body pitched this far the wrong way = on a flight going the wrong way
 WRONG_PITCH_TICKS = 8      # update() calls (~1 s) of that before turning back
 WALK_STALL_TICKS = 50     # update() calls (~8 sim steps each) without headway near the entry -> line up again
 AHEAD = 1.0                # m, sub-goal distance along the flight
-EXIT_MARGIN = 0.3          # m past the far end (along the flight) before it counts as walked
+# m past the far end (along the flight) before it counts as walked. (0.6 tried 2026-12-04 against walking into
+# the rail end at the top: it then walked on to ~0.4 m short of the landing's back wall before turning --
+# user: "上平台後都會走到要撞牆了轉彎". The rail end came from a wrong centreline, fixed in _integrate.)
+# -0.3 (2026-12-04): the far end is seen too far as often as too near -- the landing's edge pixels labelled
+# stairs put flight 1's top 0.26 m past the real one -- so the body levelling out (all feet on the landing,
+# ~0.35 m past the top step) decides; this only keeps a level moment well before the top from counting
+EXIT_MARGIN = -0.3
+# pitch that ends a walked flight once past its far end (2026-12-08, was level = FLAT_PITCH 6 deg): the body
+# levels out slowly, 26 -> 3 deg over the 0.7 m after the top step; at 6 deg the base was 0.63 m onto the 2 m deep
+# landing and stopped 1.2 m from its back wall (user: "它又是一樣要走到很接近牆壁才會轉彎"); 15 deg stopped it with
+# the hind feet still on the top step, next to the rail end ("現在變成太早彎"); 10 deg is between (base ~0.45 m on)
+EXIT_PITCH = np.radians(10.0)
+WALK_DIR_TOL = 0.97        # cos (~14 deg): while a flight is walked, only views this well aligned extend it
 FLAT_PITCH = np.radians(6.0)
 SEARCH_ANGLE = np.radians(100.0)
 EXPLORE_DIST = 1.5         # m, move-on distance after a full turn without a candidate
+# updates at the start standing still to look before searching (2026-12-08): the first frames have an empty
+# map (a flight needs CONFIRM_HITS views), the search sub-goal 100 deg left sent it off the stairs it faced
+# (user: "為什麼它一開始會往左轉才想上樓梯")
+LOOK_TICKS = 5
+# predicted next flight (2026-12-08, user: "我希望它走得方式要跟aabb一樣"): with the AABB scene map hybrid knew the
+# next flight's line-up point at the top and walked ViPlanner's own path there (round the rail between the
+# flights). Here at the top the next flight of a switchback is behind the robot, out of view (it showed up only
+# after an on-the-spot turn of ~170 deg), so leaving a flight with no candidate the sub-goal is where a switchback's
+# next line-up point would be: NEXT_SPACING to the roomier side (level floor either side, from the node's height
+# grid), NEXT_AHEAD on along the flight just left; the controller walks ViPlanner's path there (> 1.5 m) as hybrid
+# did. The real flight replaces it as soon as it is seen; reached with none -> search as before.
+# (an arc of a half ellipse instead, the same day, went round too wide: "它圈繞的太大了")
+NEXT_SPACING = 2.4         # m, centreline spacing of a switchback (Stair.usdc flights 1 / 2: x 3.4 / 1.0)
+NEXT_MIN_SPACING = 1.0
+NEXT_AHEAD = 0.25          # m, line-up point APPROACH_DIST past the top, exit ~0.35 m past it
+NEXT_REACHED = 0.5         # m
+# approach by following the centreline (2026-12-08, user: "我只是希望它走得自然"): coming off an arc it went to the
+# line-up point first and there turned ~100 deg on the spot into the flight. Headed the flight's way and short of the
+# entry, the sub-goal is the point on the centreline this far past the robot's own place along it (never
+# past the entry), so it curves onto the line
+PURSUIT_AHEAD = 0.8
 
 
 def _groups(pts):
@@ -167,6 +204,9 @@ class StairMap:
         self.last_yaw = None
         self.explore_goal = None
         self.last_obs = 0
+        self.ticks = 0         # update() calls since reset
+        self.exit_pose = None  # (xy, direction of travel) where the last flight was left
+        self.predict = None    # predicted next line-up point (see NEXT_*)
 
     def reset(self):
         self.__init__()
@@ -189,6 +229,17 @@ class StairMap:
                 ob.update(id=self.next_id, hits=1, walked=False)
                 self.next_id += 1
                 self.flights.append(ob)
+                continue
+            # the flight being walked keeps the direction / centreline it was seen with from below: from on
+            # it the view is grazing and near the top takes in the landing and the next flight -- flight 3's
+            # direction turned 24 deg, its centreline at the top moved 1.3 m onto the railing between the
+            # flights and the robot walked into the rail end (2026-12-04). Its extent still grows, from
+            # well aligned views only.
+            if self.phase == "walk" and f["id"] == self.target:
+                if float(ob["dir"] @ f["dir"]) > WALK_DIR_TOL:
+                    f["s_lo"], f["s_hi"] = min(f["s_lo"], ob["s_lo"]), max(f["s_hi"], ob["s_hi"])
+                    f["z_low"], f["z_high"] = min(f["z_low"], ob["z_low"]), max(f["z_high"], ob["z_high"])
+                f["hits"] += 1
                 continue
             # a view narrower than the flight as known so far sees only part of its width and its
             # centre is off to one side: it moved the 4th flight's centreline 0.7 m into the side
@@ -280,11 +331,14 @@ class StairMap:
         return self.level_ticks
 
     def update(self, sem, world_xyz, robot_xy, robot_yaw, feet_z, pitch_up=0.0, front_clear=np.inf,
-               descend=False):
-        """Returns (sub_goal_xy, state): approach / walk / search / explore / blind."""
+               descend=False, room_fn=None):
+        """Returns (sub_goal_xy, state): approach / walk / look / predict / search / explore / blind.
+        room_fn(xy, direction, feet_z) -> level floor (left, right, ahead) in m; without it no predicted next flight."""
         robot_xy = np.asarray(robot_xy, dtype=np.float64)
+        self.ticks += 1
         self._integrate(detect_flights(sem, world_xyz, robot_xy, feet_z))
-        on_steps = (pitch_up < -FLAT_PITCH) if descend else (pitch_up > FLAT_PITCH)
+        # past EXIT_PITCH as the exit above: between 6 deg and EXIT_PITCH it is levelling out at the top, "blind" walked it on 1 m
+        on_steps = (pitch_up < -EXIT_PITCH) if descend else (pitch_up > EXIT_PITCH)
 
         # On stairs the wrong way (nose up while going down, or down while going up) -- read from the
         # IMU pitch alone, so a drifting height estimate cannot hide it. Leg odometry ran 1 m high
@@ -308,9 +362,21 @@ class StairMap:
             d, p, s_entry, s_exit, t = self.frame(f, descend, self.entry_z)
             s_r, t_r = float(robot_xy @ d), float(robot_xy @ p)
             # walked to the end: past the far end and level again
-            if self.phase == "walk" and s_r > s_exit + EXIT_MARGIN and self.level_ticks >= 4:
+            # level now is enough (was 4 ticks in a row, ~32 steps): the robot walked on ~0.3 m more and, turning
+            # back towards the next flight, ended ~0.7 m from the landing's back wall (user 2026-12-04: "快撞到牆才轉").
+            # On the steps the body pitches 20-30 deg, so one level tick does not end a flight early.
+            # or: the feet within a step of the flight's far-end height (going up its top = the landing's height,
+            # which the landing's own pixels do not inflate, unlike the far end's position) and near that end --
+            # turning from the last step, not after levelling out on the landing: levelling comes ~0.35 m past
+            # the top step and the turn carries it ~0.5 m on, it still turned ~1 m from the landing's back wall
+            # (user 2026-12-04: "還是很晚彎"). On the centreline the rail between switchback flights is ~1 m to the side.
+            # (TOP_FEET_TOL / TOP_NEAR_END, not used: ending the flight from its last step, 2026-12-04, picked the
+            # next flight before the landing was in view -- a stray one on the flight just climbed, and it walked
+            # back down it and stuck there for 7000 steps)
+            if self.phase == "walk" and s_r > s_exit + EXIT_MARGIN and abs(pitch_up) < EXIT_PITCH:
                 f["walked"] = True
                 f = None
+                self.exit_pose = (robot_xy.copy(), d.copy())
             # walked into a wall at the end of it (the far end is often only half seen)
             elif self.phase == "walk" and self.level_ticks >= 6 and front_clear < 0.8 and s_r > s_entry + 0.5:
                 f["walked"] = True
@@ -342,6 +408,7 @@ class StairMap:
 
         if f is not None:
             self.search_yaw, self.last_yaw, self.explore_goal = 0.0, None, None
+            self.predict, self.exit_pose = None, None
             d, p, s_entry, s_exit, t = self.frame(f, descend, self.entry_z)
             s_r, t_r = float(robot_xy @ d), float(robot_xy @ p)
             if self.phase == "approach":
@@ -353,14 +420,28 @@ class StairMap:
                     self.walk_best_s, self.walk_stall = s_r, 0
                 else:
                     self.state = "approach"
+                    heading = np.array([np.cos(robot_yaw), np.sin(robot_yaw)])
+                    if s_r < s_entry and float(heading @ d) > 0.0:
+                        s_t = min(max(s_r + PURSUIT_AHEAD, s_entry - APPROACH_DIST), s_entry)
+                        return d * s_t + p * t, self.state
                     return app, self.state
             self.state = "walk"
             return d * (max(s_r, s_entry) + AHEAD) + p * t, self.state
 
         # no flight to take from here
+        if self.ticks <= LOOK_TICKS:
+            self.state = "look"    # stand and look (the controller holds still)
+            return robot_xy, self.state
         if on_steps and front_clear > 1.1:
             self.state = "blind"   # never turn on the spot on steps
             return robot_xy + np.array([np.cos(robot_yaw), np.sin(robot_yaw)]), self.state
+        if self.exit_pose is not None and room_fn is not None:
+            self._start_predict(room_fn, feet_z)
+        if self.predict is not None:
+            if np.linalg.norm(self.predict - robot_xy) > NEXT_REACHED:
+                self.state = "predict"
+                return self.predict, self.state
+            self.predict = None
         if self.explore_goal is not None:
             if np.linalg.norm(self.explore_goal - robot_xy) > 0.3 and front_clear > 0.6:
                 self.state = "explore"
@@ -378,6 +459,17 @@ class StairMap:
         a = robot_yaw + SEARCH_ANGLE
         return robot_xy + np.array([np.cos(a), np.sin(a)]), self.state
 
+    def _start_predict(self, room_fn, feet_z):
+        p0, d = self.exit_pose
+        self.exit_pose = None
+        left, right, ahead = room_fn(p0, d, feet_z)
+        side = 1.0 if left >= right else -1.0
+        m = side * np.array([-d[1], d[0]])                     # unit, towards the next flight
+        w = float(np.clip(max(left, right) - 0.4, NEXT_MIN_SPACING, NEXT_SPACING))
+        self.predict = p0 + w * m + NEXT_AHEAD * d
+        print(f"[stair_map] next flight predicted to the {'left' if side > 0 else 'right'}: line-up point "
+              f"({self.predict[0]:.2f}, {self.predict[1]:.2f}) (level floor left {left:.2f} right {right:.2f} ahead {ahead:.2f})")
+
     # -- for the log / rviz -----------------------------------------------------------------------
     def summary(self):
         parts = []
@@ -386,7 +478,7 @@ class StairMap:
                 continue
             mark = "*" if f["id"] == self.target else ("w" if f["walked"] else "")
             parts.append(f"#{f['id']}{mark} up=({f['dir'][0]:+.1f},{f['dir'][1]:+.1f}) "
-                         f"across={f['t_centre']:.1f} z={f['z_low']:.1f}-{f['z_high']:.1f} n={f['hits']}")
+                         f"across={f['t_centre']:.1f} s={f['s_lo']:.1f}-{f['s_hi']:.1f} z={f['z_low']:.1f}-{f['z_high']:.1f} n={f['hits']}")
         return "; ".join(parts) if parts else "empty"
 
     def outlines(self):

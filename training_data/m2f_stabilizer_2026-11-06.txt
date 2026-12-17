@@ -1,0 +1,49 @@
+=== facebook/mask2former-swin-large-coco-panoptic [semantic, input default]  (peak GPU memory 0.98 GiB)
+  [growin_rgb_test] pixel acc 95.3%  mIoU 78.2%  IoU stairs 78.2%  IoU walkable 61.3%  IoU obstacle 95.1%
+  [growin_rgb_test] flicker 1.65%  flip-flop 0.46%  ghost 0.00%  | flicker by group (share of pixels): stairs 5.08% (7%)  walkable 9.73% (4%)  obstacle 0.98% (88%)
+  [growin_rgb_test] 617 images: mean 35.7 ms  median 35.4  p95 47.0  (~28.0 Hz)  total 22.0 s
+  [ushape_rgb_test] pixel acc 78.4%  mIoU 56.4%  IoU stairs 46.5%  IoU walkable 80.1%  IoU obstacle 42.5%
+  [ushape_rgb_test] flicker 7.23%  flip-flop 2.16%  ghost 0.00%  | flicker by group (share of pixels): stairs 14.19% (8%)  walkable 4.36% (58%)  obstacle 10.55% (34%)
+  [ushape_rgb_test] 423 images: mean 35.8 ms  median 35.4  p95 47.5  (~27.9 Hz)  total 15.1 s
+=== facebook/mask2former-swin-large-coco-panoptic [temporal alpha 0.5 iir, input default]  (peak GPU memory 0.98 GiB)
+  [growin_rgb_test] pixel acc 95.3%  mIoU 78.3%  IoU stairs 78.2%  IoU walkable 61.6%  IoU obstacle 95.2%
+  [growin_rgb_test] flicker 1.24%  flip-flop 0.24%  ghost 0.67%  | flicker by group (share of pixels): stairs 4.47% (8%)  walkable 5.87% (4%)  obstacle 0.75% (88%)
+  [growin_rgb_test] 617 images: mean 39.4 ms  median 39.4  p95 52.3  (~25.4 Hz)  total 24.3 s
+  [ushape_rgb_test] pixel acc 78.4%  mIoU 55.8%  IoU stairs 44.1%  IoU walkable 80.8%  IoU obstacle 42.4%
+  [ushape_rgb_test] flicker 4.25%  flip-flop 0.85%  ghost 4.05%  | flicker by group (share of pixels): stairs 9.95% (7%)  walkable 2.34% (58%)  obstacle 6.30% (34%)
+  [ushape_rgb_test] 423 images: mean 39.7 ms  median 39.5  p95 49.8  (~25.2 Hz)  total 16.8 s
+=== facebook/mask2former-swin-large-coco-panoptic [temporal alpha 0.5 fir, input default]  (peak GPU memory 0.98 GiB)
+  [growin_rgb_test] pixel acc 95.4%  mIoU 78.4%  IoU stairs 78.5%  IoU walkable 61.6%  IoU obstacle 95.2%
+  [growin_rgb_test] flicker 1.33%  flip-flop 0.28%  ghost 0.72%  | flicker by group (share of pixels): stairs 4.19% (7%)  walkable 7.39% (4%)  obstacle 0.80% (88%)
+  [growin_rgb_test] 617 images: mean 40.1 ms  median 40.8  p95 51.3  (~24.9 Hz)  total 24.7 s
+  [ushape_rgb_test] pixel acc 78.1%  mIoU 56.4%  IoU stairs 47.3%  IoU walkable 79.5%  IoU obstacle 42.2%
+  [ushape_rgb_test] flicker 5.22%  flip-flop 1.01%  ghost 3.26%  | flicker by group (share of pixels): stairs 11.40% (8%)  walkable 3.05% (58%)  obstacle 7.48% (35%)
+  [ushape_rgb_test] 423 images: mean 40.0 ms  median 40.1  p95 52.6  (~25.0 Hz)  total 16.9 s
+=== facebook/mask2former-swin-large-coco-panoptic [temporal alpha 0.5 iir+fb, input default]  (peak GPU memory 0.98 GiB)
+  [growin_rgb_test] pixel acc 95.3%  mIoU 78.4%  IoU stairs 78.3%  IoU walkable 61.7%  IoU obstacle 95.1%
+  [growin_rgb_test] flicker 1.45%  flip-flop 0.34%  ghost 0.15%  | flicker by group (share of pixels): stairs 4.88% (7%)  walkable 7.74% (4%)  obstacle 0.87% (88%)
+  [growin_rgb_test] 617 images: mean 41.2 ms  median 41.9  p95 51.4  (~24.3 Hz)  total 25.4 s
+  [ushape_rgb_test] pixel acc 78.4%  mIoU 56.4%  IoU stairs 46.5%  IoU walkable 80.1%  IoU obstacle 42.5%
+  [ushape_rgb_test] flicker 6.68%  flip-flop 1.89%  ghost 0.51%  | flicker by group (share of pixels): stairs 13.97% (8%)  walkable 3.91% (58%)  obstacle 9.78% (34%)
+  [ushape_rgb_test] 423 images: mean 41.4 ms  median 41.7  p95 52.5  (~24.1 Hz)  total 17.5 s
+=== facebook/mask2former-swin-large-coco-panoptic [temporal alpha 0.5 fir+fb, input default]  (peak GPU memory 0.98 GiB)
+  [growin_rgb_test] pixel acc 95.3%  mIoU 78.3%  IoU stairs 78.3%  IoU walkable 61.6%  IoU obstacle 95.1%
+  [growin_rgb_test] flicker 1.47%  flip-flop 0.33%  ghost 0.16%  | flicker by group (share of pixels): stairs 4.89% (7%)  walkable 7.98% (4%)  obstacle 0.88% (88%)
+  [growin_rgb_test] 617 images: mean 41.4 ms  median 41.9  p95 53.3  (~24.2 Hz)  total 25.5 s
+  [ushape_rgb_test] pixel acc 78.4%  mIoU 56.4%  IoU stairs 46.5%  IoU walkable 80.1%  IoU obstacle 42.5%
+  [ushape_rgb_test] flicker 6.68%  flip-flop 1.87%  ghost 0.53%  | flicker by group (share of pixels): stairs 13.99% (8%)  walkable 3.89% (58%)  obstacle 9.78% (34%)
+  [ushape_rgb_test] 423 images: mean 41.6 ms  median 41.9  p95 54.0  (~24.1 Hz)  total 17.6 s
+=== facebook/mask2former-swin-large-coco-panoptic [temporal alpha 0.5 fir+fb+motion8, input default]  (peak GPU memory 0.98 GiB)
+  [growin_rgb_test] pixel acc 95.3%  mIoU 78.3%  IoU stairs 78.2%  IoU walkable 61.5%  IoU obstacle 95.1%
+  [growin_rgb_test] flicker 1.52%  flip-flop 0.35%  ghost 0.03%  | flicker by group (share of pixels): stairs 5.04% (7%)  walkable 8.23% (4%)  obstacle 0.90% (88%)
+  [growin_rgb_test] 617 images: mean 41.7 ms  median 42.7  p95 53.0  (~24.0 Hz)  total 25.7 s
+  [ushape_rgb_test] pixel acc 78.4%  mIoU 56.4%  IoU stairs 46.5%  IoU walkable 80.1%  IoU obstacle 42.5%
+  [ushape_rgb_test] flicker 7.16%  flip-flop 2.12%  ghost 0.10%  | flicker by group (share of pixels): stairs 14.18% (8%)  walkable 4.30% (58%)  obstacle 10.44% (34%)
+  [ushape_rgb_test] 423 images: mean 41.4 ms  median 41.8  p95 54.3  (~24.1 Hz)  total 17.5 s
+=== facebook/mask2former-swin-large-coco-panoptic [temporal alpha 0.5 fir+fb+motion8+tex4, input default]  (peak GPU memory 0.98 GiB)
+  [growin_rgb_test] pixel acc 95.3%  mIoU 78.3%  IoU stairs 78.2%  IoU walkable 61.5%  IoU obstacle 95.1%
+  [growin_rgb_test] flicker 1.52%  flip-flop 0.35%  ghost 0.03%  | flicker by group (share of pixels): stairs 5.04% (7%)  walkable 8.24% (4%)  obstacle 0.90% (88%)
+  [growin_rgb_test] 617 images: mean 41.9 ms  median 42.3  p95 54.1  (~23.9 Hz)  total 25.9 s
+  [ushape_rgb_test] pixel acc 78.4%  mIoU 56.4%  IoU stairs 46.5%  IoU walkable 80.1%  IoU obstacle 42.5%
+  [ushape_rgb_test] flicker 7.16%  flip-flop 2.12%  ghost 0.09%  | flicker by group (share of pixels): stairs 14.19% (8%)  walkable 4.31% (58%)  obstacle 10.45% (34%)
+  [ushape_rgb_test] 423 images: mean 42.4 ms  median 43.0  p95 54.9  (~23.6 Hz)  total 17.9 s

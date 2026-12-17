@@ -1,0 +1,96 @@
+real flights: Stair_Flight1 up=(+0,+1) across=-3.40 s=0.00-3.24 z=0.00-2.34; Stair_Flight2 up=(+0,-1) across=1.00 s=-3.24-0.00 z=2.34-4.68; Stair_Flight3 up=(+0,+1) across=-3.40 s=0.00-3.24 z=4.68-7.02; Stair_Flight4 up=(+0,-1) across=1.00 s=-3.24-0.00 z=7.02-9.36
+per real flight: angle(deg) centreline-offset s_lo s_hi z_low z_high (m)   | phantom = confirmed map flights matching none
+--- episode 13: 1000 frames, final cam xy drift 2.32 m, top z reached 10.04
+  A:  1.5 +0.22 -0.03 +0.40 -0.20 +0.11 |  7.5 -0.10 +0.45 -2.80 -0.60 -1.47 |  0.1 +1.83 +0.63 -0.19 -0.01 +0.25 |  0.4 -2.55 +0.23 +0.70 +0.01 +0.17 | phantom 10
+      frame    0 search     target=None  true=(3.41,-0.49,0.64)
+      frame    3 approach   target=2  true=(3.29,-0.44,0.65)
+      frame    7 walk       target=2  true=(2.98,-0.31,0.64)
+      frame   89 search     target=None  true=(3.48,4.24,3.00)
+      frame  103 approach   target=3  true=(2.83,3.98,2.99)
+      frame  386 walk       target=3  true=(0.72,4.12,2.96)
+      frame  470 search     target=None  true=(1.16,-1.62,5.30)
+      frame  484 approach   target=52  true=(1.80,-1.30,5.34)
+      frame  509 walk       target=52  true=(4.04,-0.54,5.32)
+      frame  599 search     target=None  true=(3.67,4.31,7.70)
+      frame  611 approach   target=57  true=(3.06,4.13,7.69)
+      frame  643 walk       target=57  true=(0.53,4.14,7.69)
+      frame  739 search     target=None  true=(0.72,-0.85,10.00)
+      frame  750 same_level target=None  true=(1.35,-0.75,10.01)
+  B:  4.1 -0.09 +0.34 +0.19 -0.93 +0.20 |  1.5 -2.43 +0.29 +0.44 +0.17 +0.10 |  0.1 +1.74 +0.87 -0.24 +0.07 +0.15 |  2.2 -2.55 +0.14 +0.50 +0.06 +0.20 | phantom 2
+  C:  1.5 +0.22 -0.03 +0.43 -0.20 +0.10 |  0.4 -0.16 +0.89 +1.01 +0.56 +0.66 |  0.0 -0.46 +0.42 +0.20 +0.03 +0.20 |  1.0 -0.32 +0.70 +0.30 +0.05 +0.08 | phantom 9
+  D:  4.1 -0.17 +0.36 +0.20 -0.93 +0.20 |  1.9 -0.14 +0.12 +0.12 +0.17 +0.12 |  2.5 +0.07 -1.57 +0.03 -1.11 -0.00 |  2.1 -0.17 +0.13 +0.23 +0.12 +0.11 | phantom 3
+--- episode 14: 1000 frames, final cam xy drift 0.58 m, top z reached 10.08
+  A:  2.3 +0.36 -0.02 +0.50 -0.20 +0.04 |  4.6 +0.37 -0.70 -0.32 -0.95 +0.27 |  3.0 +0.22 -2.95 +0.78 -1.64 +0.07 |  1.4 -0.54 +1.64 -0.49 +0.01 +0.13 | phantom 7
+      frame    0 search     target=None  true=(3.41,-0.49,0.64)
+      frame    3 approach   target=0  true=(3.29,-0.43,0.65)
+      frame    7 walk       target=0  true=(2.95,-0.31,0.67)
+      frame   82 approach   target=12  true=(3.18,4.27,2.98)
+      frame  157 walk       target=12  true=(2.56,5.22,2.95)
+      frame  187 approach   target=15  true=(0.74,3.99,3.00)
+      frame  194 walk       target=15  true=(0.14,3.81,2.96)
+      frame  278 search     target=None  true=(0.71,-0.99,5.32)
+      frame  291 approach   target=19  true=(1.37,-0.74,5.34)
+      frame  327 walk       target=19  true=(4.02,-0.84,5.30)
+      frame  420 search     target=None  true=(3.62,4.68,7.66)
+      frame  433 approach   target=27  true=(3.01,4.41,7.68)
+      frame  465 walk       target=27  true=(0.23,4.10,7.66)
+      frame  566 search     target=None  true=(0.70,-0.84,10.01)
+      frame  577 same_level target=None  true=(1.30,-0.72,10.00)
+  B:  2.4 -0.42 -0.92 -0.20 -1.09 -0.17 |  0.6 -0.60 +0.61 -0.54 -0.01 +0.12 |  3.3 +0.12 -2.06 +0.74 -1.02 +0.05 |  3.2 -0.80 +0.68 -0.47 -0.07 +0.15 | phantom 6
+  C:  2.3 +0.35 -0.02 +0.51 -0.20 +0.04 |  8.1 +0.72 +1.40 +0.11 +0.77 +0.24 |  0.2 +0.11 +0.72 +1.16 +0.02 +0.42 |  1.9 -0.33 +0.99 +0.40 +0.04 +0.07 | phantom 2
+  D:  2.1 -0.37 -0.93 +0.08 -1.05 +0.00 |  0.0 +0.02 +0.05 +0.16 +0.09 +0.10 |  2.5 -0.43 +1.01 +0.39 +0.12 +0.12 |  1.5 -0.64 +0.01 +0.30 -0.03 +0.10 | phantom 4
+--- episode 15: 516 frames, final cam xy drift 0.33 m, top z reached 10.04
+  A:  1.1 +0.19 -0.08 +0.70 -0.20 +0.16 |  5.2 +0.06 +0.66 +0.45 +0.62 +0.54 |  0.8 -0.69 +0.44 +0.45 +0.01 +0.21 |  3.8 -0.24 -0.20 -0.72 -0.23 -0.49 | phantom 2
+      frame    0 search     target=None  true=(3.41,-0.49,0.64)
+      frame    3 approach   target=0  true=(3.29,-0.44,0.65)
+      frame    6 walk       target=0  true=(3.04,-0.37,0.66)
+      frame   80 search     target=None  true=(3.15,4.32,3.01)
+      frame   93 approach   target=1  true=(2.56,4.03,3.00)
+      frame  117 walk       target=1  true=(0.65,3.77,2.97)
+      frame  189 search     target=None  true=(1.32,-0.94,5.35)
+      frame  201 approach   target=30  true=(1.94,-0.69,5.33)
+      frame  280 walk       target=30  true=(3.95,-1.00,5.32)
+      frame  362 search     target=None  true=(3.66,4.21,7.70)
+      frame  375 approach   target=39  true=(3.02,4.03,7.68)
+      frame  402 walk       target=39  true=(1.04,4.20,7.66)
+      frame  495 search     target=None  true=(1.11,-0.83,9.95)
+      frame  506 same_level target=None  true=(1.82,-0.74,10.01)
+  B:  1.1 +0.42 -0.22 +0.22 -0.20 +0.19 |  0.6 -0.43 +0.08 +0.24 +0.06 +0.10 |  0.6 -0.67 +1.40 +0.17 +0.12 +0.08 |  0.9 +0.25 +0.41 +0.15 +0.07 +0.09 | phantom 1
+  C:  1.1 +0.19 -0.07 +0.73 -0.20 +0.16 |  3.8 -0.05 +0.76 +0.32 +0.62 +0.52 |  0.8 -0.41 +0.45 +0.52 +0.02 +0.19 |  0.0 +0.22 +1.03 +0.41 +0.03 +0.32 | phantom 1
+  D:  1.1 +0.41 -0.22 +0.29 -0.20 +0.19 |  4.2 -0.28 +0.13 +0.13 +0.06 +0.09 |  0.7 -0.39 +1.36 +0.15 +0.12 +0.09 |  0.8 -0.06 +0.40 +0.08 +0.09 +0.13 | phantom 1
+--- episode 16: 1000 frames, final cam xy drift 7.67 m, top z reached 3.12
+  A:  2.6 +0.22 +0.03 +0.37 -0.20 +0.07 |  4.5 +0.31 +0.18 -2.57 -0.59 -1.48 |         -         |         -         | phantom 26
+      frame    0 search     target=None  true=(3.41,-0.49,0.64)
+      frame    3 approach   target=0  true=(3.29,-0.44,0.65)
+      frame    7 walk       target=0  true=(2.98,-0.31,0.65)
+      frame   81 search     target=None  true=(3.44,4.31,3.00)
+      frame   98 approach   target=2  true=(2.74,3.86,2.99)
+  B:  1.4 +0.40 -0.21 +0.19 -0.20 +0.13 |  2.0 -7.87 +1.09 +1.78 +0.07 +0.17 |         -         |         -         | phantom 2
+  C:  2.7 +0.21 +0.03 +0.40 -0.20 +0.08 |  0.6 -0.27 +1.12 +0.96 +0.61 +0.67 |         -         |         -         | phantom 11
+  D:  1.4 +0.40 -0.21 +0.30 -0.20 +0.13 |  1.8 -0.21 +0.40 +0.12 +0.07 +0.01 |         -         |         -         | phantom 3
+--- episode 17: 1000 frames, final cam xy drift 3.96 m, top z reached 10.05
+  A:  1.5 +0.17 -0.09 +0.68 -0.20 +0.07 |  0.3 +0.17 +0.31 +0.10 -0.18 +0.11 |  1.1 -4.04 +0.21 +1.45 +0.19 +0.17 |  0.7 +3.31 +2.75 -0.71 -0.03 +0.12 | phantom 7
+      frame    0 search     target=None  true=(3.41,-0.49,0.64)
+      frame    3 approach   target=2  true=(3.29,-0.44,0.65)
+      frame    6 walk       target=2  true=(3.04,-0.37,0.65)
+      frame   82 approach   target=6  true=(3.20,4.26,3.02)
+      frame  160 walk       target=6  true=(0.86,5.01,2.98)
+      frame  174 search     target=None  true=(0.26,4.42,2.98)
+      frame  179 approach   target=3  true=(0.42,4.12,2.97)
+      frame  205 walk       target=3  true=(1.79,3.01,3.30)
+      frame  301 search     target=None  true=(1.05,-1.03,5.37)
+      frame  316 approach   target=13  true=(1.76,-0.75,5.34)
+      frame  737 walk       target=13  true=(3.83,-1.16,5.32)
+      frame  817 search     target=None  true=(3.56,4.47,7.69)
+      frame  830 approach   target=46  true=(2.94,4.22,7.68)
+      frame  863 walk       target=46  true=(0.24,4.19,7.65)
+      frame  961 search     target=None  true=(0.82,-0.83,9.95)
+      frame  972 same_level target=None  true=(1.35,-0.71,10.03)
+  B:  1.3 -0.10 -1.31 +0.13 -1.22 +0.20 |  1.1 +0.57 +0.34 -0.13 -0.17 +0.21 |  2.4 -4.10 +1.51 +1.95 +0.21 +0.18 |  0.6 +3.45 +1.29 -0.48 +0.01 +0.14 | phantom 3
+  C:  0.1 +0.02 -0.17 +0.80 -0.20 +0.07 |  3.8 +0.37 +0.69 +0.28 +0.97 +0.08 |  1.5 -0.28 +0.48 +0.73 +0.21 +0.15 |  0.2 -0.11 -0.29 +0.06 -0.22 +0.07 | phantom 6
+  D:  1.0 -0.05 -0.22 +0.23 -0.20 +0.19 |  0.9 +0.30 +0.47 +0.11 +0.08 +0.10 |  3.0 -0.18 +1.46 +0.49 +0.25 +0.09 |  1.2 -0.12 +0.09 +0.10 +0.05 +0.10 | phantom 4
+=== means over episodes (only flights matched) ===
+  A: Flight1 (5/5): |ang| 1.8 |off| 0.23 s_hi +0.53 z_high +0.09 ; Flight2 (5/5): |ang| 4.4 |off| 0.20 s_hi -1.03 z_high -0.41 ; Flight3 (4/5): |ang| 1.2 |off| 1.69 s_hi +0.62 z_high +0.18 ; Flight4 (4/5): |ang| 1.6 |off| 1.66 s_hi -0.31 z_high -0.02 ; phantom mean 10.4
+  B: Flight1 (5/5): |ang| 2.1 |off| 0.29 s_hi +0.11 z_high +0.11 ; Flight2 (5/5): |ang| 1.2 |off| 2.38 s_hi +0.36 z_high +0.14 ; Flight3 (4/5): |ang| 1.6 |off| 1.65 s_hi +0.66 z_high +0.12 ; Flight4 (4/5): |ang| 1.7 |off| 1.76 s_hi -0.07 z_high +0.14 ; phantom mean 2.8
+  C: Flight1 (5/5): |ang| 1.5 |off| 0.20 s_hi +0.58 z_high +0.09 ; Flight2 (5/5): |ang| 3.4 |off| 0.31 s_hi +0.54 z_high +0.43 ; Flight3 (4/5): |ang| 0.6 |off| 0.32 s_hi +0.65 z_high +0.24 ; Flight4 (4/5): |ang| 0.8 |off| 0.24 s_hi +0.29 z_high +0.14 ; phantom mean 5.8
+  D: Flight1 (5/5): |ang| 2.0 |off| 0.28 s_hi +0.22 z_high +0.14 ; Flight2 (5/5): |ang| 1.7 |off| 0.19 s_hi +0.13 z_high +0.08 ; Flight3 (4/5): |ang| 2.2 |off| 0.27 s_hi +0.26 z_high +0.07 ; Flight4 (4/5): |ang| 1.4 |off| 0.25 s_hi +0.18 z_high +0.11 ; phantom mean 3.0

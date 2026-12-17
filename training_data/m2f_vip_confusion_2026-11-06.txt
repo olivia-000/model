@@ -1,0 +1,33 @@
+ViPlanner loss: {'floor': 0, 'terrain': 1.0, 'stairs': 0, 'wall': 2.0, 'static': 2.0, 'sky': 2.0, 'building': 2.0, 'ceiling': 2.0, 'sidewalk': 0}
+
+##### ushape_rgb_test (423 frames)
+--- raw: ground truth -> predicted ViPlanner class (share of that GT group)
+  stairs    stairs 50.9%  wall 26.8%  building 13.1%  floor 3.8%  furniture 1.6%
+  walkable  terrain 40.8%  floor 27.9%  sidewalk 12.1%  furniture 11.4%  wall 3.2%
+  obstacle  wall 87.2%  furniture 3.0%  building 2.6%  floor 2.5%  person 1.5%
+--- iir: ground truth -> predicted ViPlanner class (share of that GT group)
+  stairs    stairs 48.9%  wall 27.0%  building 17.6%  floor 3.3%  bench 1.5%
+  walkable  terrain 40.8%  floor 28.1%  sidewalk 13.0%  furniture 10.9%  wall 4.1%
+  obstacle  wall 87.5%  furniture 2.7%  floor 2.5%  building 2.5%  person 1.5%
+--- fir: ground truth -> predicted ViPlanner class (share of that GT group)
+  stairs    stairs 51.8%  wall 27.6%  building 11.7%  floor 3.4%  furniture 1.7%
+  walkable  terrain 40.7%  floor 28.2%  sidewalk 12.3%  furniture 11.1%  wall 3.5%
+  obstacle  wall 87.3%  furniture 2.8%  building 2.5%  floor 2.4%  person 1.5%
+--- iir vs raw, per GT group (share of that group's pixels): stairs fixed 1.90% broke 3.92%  walkable fixed 1.96% broke 1.43%  obstacle fixed 0.33% broke 0.39%
+--- fir vs raw, per GT group (share of that group's pixels): stairs fixed 2.04% broke 1.20%  walkable fixed 1.83% broke 2.31%  obstacle fixed 0.41% broke 0.35%
+
+##### growin_rgb_test (617 frames)
+--- raw: ground truth -> predicted ViPlanner class (share of that GT group)
+  stairs    stairs 86.1%  wall 10.5%  furniture 1.3%  floor 0.7%  building 0.6%
+  walkable  floor 65.3%  wall 14.6%  stairs 8.3%  furniture 2.9%  building 2.8%
+  obstacle  wall 78.5%  dynamic 7.3%  sky 5.7%  vegetation 2.6%  furniture 2.0%
+--- iir: ground truth -> predicted ViPlanner class (share of that GT group)
+  stairs    stairs 86.0%  wall 10.3%  furniture 1.3%  building 0.9%  floor 0.8%
+  walkable  floor 65.6%  wall 14.8%  stairs 10.6%  building 3.7%  door 1.4%
+  obstacle  wall 80.6%  dynamic 7.4%  sky 4.8%  vegetation 2.7%  furniture 1.2%
+--- fir: ground truth -> predicted ViPlanner class (share of that GT group)
+  stairs    stairs 86.2%  wall 10.2%  furniture 1.3%  floor 0.8%  building 0.8%
+  walkable  floor 65.1%  wall 15.3%  stairs 8.5%  building 3.2%  furniture 2.5%
+  obstacle  wall 79.1%  dynamic 7.0%  sky 5.3%  vegetation 2.8%  furniture 1.9%
+--- iir vs raw, per GT group (share of that group's pixels): stairs fixed 0.73% broke 0.81%  walkable fixed 1.71% broke 2.12%  obstacle fixed 0.19% broke 0.08%
+--- fir vs raw, per GT group (share of that group's pixels): stairs fixed 0.67% broke 0.55%  walkable fixed 2.22% broke 2.72%  obstacle fixed 0.19% broke 0.08%

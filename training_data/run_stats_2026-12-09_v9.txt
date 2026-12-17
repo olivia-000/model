@@ -1,0 +1,24 @@
+[2026-12-15 10:11:11] launch_t3fire_go2_legodom_2026-12-09_v9.log
+  finished episodes 19: reached 18 (95%), FELL 0, stopped 1, other 0
+  reached: steps mean 3366 median 3252 (min 2493, max 6329); true distance to the goal at the end mean 0.50 m (max 0.80)
+  leg odometry vs truth (every 100 steps): xy mean 0.18 m, per-episode max mean 0.26 / worst 1.00 m, at the end mean 0.20 m; |z| per-episode max mean 0.09 / worst 0.13 m
+  ep  outcome   steps  waypoints  true dist  xy mean / max / end   |z| max
+    1 REACHED     3472   4/4       0.66 m     0.21 / 0.32 / 0.23      0.11
+    2 REACHED     2493   4/4       0.49 m     0.08 / 0.16 / 0.05      0.08
+    3 REACHED     3444   4/4       0.46 m     0.05 / 0.11 / 0.05      0.08
+    4 REACHED     3386   4/4       0.53 m     0.08 / 0.17 / 0.07      0.08
+    5 REACHED     4319   4/4       0.56 m     0.11 / 0.19 / 0.08      0.10
+    6 stopped    12000   3/4                  0.52 / 1.00 / 1.00      0.13
+    7 REACHED     3243   4/4       0.28 m     0.13 / 0.25 / 0.25      0.09
+    8 REACHED     3280   4/4       0.56 m     0.08 / 0.15 / 0.14      0.08
+    9 REACHED     3827   4/4       0.80 m     0.17 / 0.41 / 0.35      0.09
+   10 REACHED     3174   4/4       0.43 m     0.07 / 0.12 / 0.10      0.08
+   11 REACHED     2881   4/4       0.45 m     0.06 / 0.14 / 0.04      0.08
+   12 REACHED     2582   4/4       0.57 m     0.15 / 0.32 / 0.24      0.08
+   13 REACHED     2686   4/4       0.62 m     0.10 / 0.23 / 0.14      0.08
+   14 REACHED     3017   4/4       0.61 m     0.10 / 0.18 / 0.13      0.09
+   15 REACHED     3262   4/4       0.39 m     0.10 / 0.16 / 0.10      0.08
+   16 REACHED     3043   4/4       0.50 m     0.09 / 0.15 / 0.11      0.08
+   17 REACHED     6329   4/4       0.18 m     0.19 / 0.31 / 0.31      0.11
+   18 REACHED     2802   4/4       0.40 m     0.14 / 0.31 / 0.23      0.08
+   19 REACHED     3352   4/4       0.58 m     0.13 / 0.21 / 0.21      0.09

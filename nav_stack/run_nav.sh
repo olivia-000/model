@@ -16,7 +16,7 @@ docker rm -f viplanner-nav >/dev/null 2>&1 || true
 docker run -d --name viplanner-nav --rm --gpus all --network=host --ipc=host -u "$(id -u):$(id -g)" \
   -e ROS_DOMAIN_ID=60 -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp -e CYCLONEDDS_URI=file:///cyclonedds.xml \
   -e HOME=/tmp -e ROS_LOG_DIR=/tmp/roslog \
-  -v /home/itri/isaac-sim-docker/cyclonedds.xml:/cyclonedds.xml:ro \
+  -v /home/itri/Desktop/viplanner2/sim_launch/cyclonedds.xml:/cyclonedds.xml:ro \
   -v "$HERE":/nav:ro -v "$HERE/logs":/logs:rw \
   viplanner-nav:jazzy bash -c "
     source /opt/ros/jazzy/setup.bash && source /ws/install/setup.bash
