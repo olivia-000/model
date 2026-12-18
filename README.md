@@ -38,6 +38,7 @@ Go2 / growin / leo 四足機器狗用 **ViPlanner**（視覺路徑規劃）+ **H
 ```bash
 (cd archives && sha256sum -c SHA256SUMS)
 for n in models robot_meshes scenes logs; do cat archives/$n.tar.xz.part* | tar -xJf -; done
+cat archives/external_assets.tar.xz.part* | tar -xJf - -C ~   # go2 / growin 機器人與三層樓、B14、T3 場景（專案外路徑）
 ```
 
 原始訓練資料（約 120 GB）不在 GitHub，留在本機 `~/Desktop/viplanner2_backups/`。詳見 [`archives/README.md`](archives/README.md)。

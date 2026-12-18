@@ -1789,3 +1789,8 @@ PLAY 事件因此不再切換。為什麼只有 growin + 方塊場景會中，�
     - 困難與解決歷程：時間軸加 12-16 列；第 9 章加「growin 在 T3 長跑 31/31」「前後幀路徑校正腳步里程比例不可行」「B14 走廊一圈」；第 10 章表加 GitHub 上限；第 11 章加「提案先離線驗證」；第 12 章更新平台口卡住、加「腳步里程缺少世界固定觀測校正」。
     - 系統架構說明：成果表 growin 改 31/31（中位 2463、xy 0.13 / 0.87 m、|z| 0.23 m）、加 12-15 下午 go2 3/6（3 趟 STUCK）；參數表加 `B14_ROUTE`；第 2 節加版本控制 / archives 說明；已知限制更新。程式片段行號已核對仍正確（12-15 之後只有 `run_stair_usd.sh` 改過，引用的 80、138 行沒動）。
     - 更新腳本：session scratchpad `update_docx.py`（python-docx 裝在 scratchpad venv；主機沒有 pandoc）。
+- 2026-12-17 **分割修正前後離線重跑**（成果文件要一張「修正前 / 後」對照圖；11-25、11-26 錄影裡兩路看起來差不多，不夠明顯）
+  - 資料 `training_data/growin_proprio_test/`（3F、growin、1188 幀），走 `m2f_compare.py` 的 query+rgbd（icp:uphr）同一路徑：修正前 = Mask2Former Swin-S 單幀（raw_p），修正後 = query 平滑 + 幾何 uphr + 深度 ICP 融合（ViPlanner 實際輸入）。
+  - 全部 1188 幀：像素準確率 91.5 → 94.0%；含樓梯（> 2000 px）的 628 幀樓梯召回 77.3 → 86.5%。
+  - 改善最大的幀（550、112、953、758）修正前樓梯召回 0–3%（整片判成牆），修正後 88–99%。對照圖用 550 / 112 / 758。
+  - 腳本 session scratchpad `seg_before_after.py`（每幀 before/after/gt 存 npz + stats.json），沒進 repo。
